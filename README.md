@@ -42,3 +42,11 @@ First visit shows a short how-to-play walkthrough (`bs-toured` marks it seen). G
 2 to 4 players per team, team colors, restart and skip word from the menu. An optional 30 or 60 second guess
 timer works on one phone and in online rooms (room setting `timer`). Daily has a give up option
 (`giveup: true` on `/api/daily/guess`), which ends the puzzle as a loss.
+
+Also: a one-phone game is saved at the start of each turn (`bs-game`, kept 24 hours) and the home screen
+offers to resume it. A tied Points game can play a tie breaker round (one phone, or the host online).
+End-of-game awards come from the turn history. Online lobbies show a QR code for the room link
+(`docs/qrcode.js`, MIT, loaded only when opened); team members can rename their team, the host can
+remove a player, and the host role passes to the next connected player if the host's phone drops.
+The host can skip a stuck turn from the menu. The app shows a refresh prompt when a new version is
+installed, and the home screen notes when the phone is offline.

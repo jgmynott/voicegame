@@ -245,6 +245,20 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--a);outline-offs
 .gtime{font-family:var(--f-d);font-size:1.6rem;font-variant-numeric:tabular-nums;color:var(--team)}
 .gtime.low{color:var(--bad);animation:throb .5s infinite}
 .small{font-size:.9rem;font-weight:500}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);transform:translateX(-50%);z-index:40;background:var(--solid);color:var(--on-solid);
+  border-radius:14px;padding:10px 12px 10px 16px;display:flex;gap:12px;align-items:center;box-shadow:0 4px 0 var(--shadow);width:max-content;max-width:calc(100% - 32px);box-sizing:border-box;font-size:.95rem}
+.toast button{font:600 .95rem var(--f-d);border:none;border-radius:10px;padding:8px 12px;background:var(--a);color:#fff;cursor:pointer}
+.qr{background:#fff;border-radius:16px;padding:10px;width:min(46vw,170px);box-shadow:0 4px 0 var(--shadow)}
+.qr svg{display:block;width:100%;height:auto}
+.kick{border:none;background:none;color:var(--dim);cursor:pointer;font-size:.9rem;padding:2px 6px;margin-left:2px}
+.tname{background:none;border:none;padding:0;cursor:pointer;color:var(--ink);font-size:1.3rem;text-align:left}
+.awards{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
+.awards div{background:var(--card);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;text-align:left;min-width:0}
+.awards span{font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.awards b{font-size:1.05rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.awards em{font-style:normal;font-size:.85rem;color:var(--dim)}
+.offline{background:var(--paper);border-radius:12px;padding:8px 14px;font-size:.9rem}
 .stcard{width:100%;box-sizing:border-box;text-align:left;gap:10px}
 .mrow{display:flex;flex-direction:column;gap:1px}.mrow span{color:var(--dim);font-size:.9rem}
 .srow{display:grid;grid-template-columns:minmax(0,7em) 1fr auto 2.8em;gap:8px;align-items:center;font-size:.9rem}
@@ -256,6 +270,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--a);outline-offs
 </head><body>
 <canvas id="fx"></canvas>
 <div class="wrap" id="app"></div>
+<div class="sr" id="live" aria-live="polite"></div>
 
 <script>
 // ---------- Player settings: saved on this phone only ----------
@@ -675,6 +690,7 @@ function mainMenuHTML(){
     ${S.screen==="title"?`<button class="btn ghost" data-p="tour">📖 How to play</button>`:""}
     <button class="btn ghost" data-p="settings">⚙️ Settings</button>
     ${localGame()&&preGuess()?`<button class="btn ghost" id="skipBtn">⏭ Skip this word</button>`:""}
+    ${onlineSkippable()?`<button class="btn ghost" id="oskipBtn">${armed==="oskip"?"Tap again to skip this turn":"⏭ Skip this turn"}</button>`:""}
     ${localGame()?`<button class="btn ghost" id="restartBtn">${armed==="restart"?"Tap again to restart":"↺ Restart game"}</button>`:""}
     ${leave}
     <button class="btn ghost" data-p="about">ℹ️ About and privacy</button></div>`;
@@ -763,10 +779,11 @@ function bindMenu(){
   ov.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{ SFX.tap(); OVP=b.dataset.p; tourStep=0; armed=""; refreshMenu(); });
   const q=$("quitBtn"); if(q) q.onclick=()=>{
     if(!freeScreen() && armed!=="quit"){ armed="quit"; refreshMenu(); return; }
-    closeMenu(true); home();
+    closeMenu(true); if(localGame()) clearGame(); home();
   };
   const r=$("restartBtn"); if(r) r.onclick=()=>{ if(armed!=="restart"){ armed="restart"; refreshMenu(); return; } restartGame(); };
   const k=$("skipBtn"); if(k) k.onclick=()=>skipWord();
+  const ok=$("oskipBtn"); if(ok) ok.onclick=()=>{ if(armed!=="oskip"){ armed="oskip"; refreshMenu(); return; } armed=""; closeMenu(true); send({type:"skipTurn"}); };
   // settings
   const rng=(id,key)=>{ const el=$(id); if(!el) return; el.oninput=()=>{ CFG[key]=+el.value/100; applyCfg(); saveCfg(); }; el.onchange=()=>{ if(key==="fx") SFX.coin(); else SFX.tap(); }; };
   rng("sFx","fx"); rng("sVoice","voice");
@@ -784,9 +801,11 @@ function bindMenu(){
   if($("tSkip")) $("tSkip").onclick=()=>closeMenu();
 }
 addEventListener("keydown",e=>{ if(e.key==="Escape" && S.menu) closeMenu(); });
+// Online: the host can skip a turn that is stuck, for example when the Speaker's phone dropped out.
+const onlineSkippable = () => S.screen==="online" && O.st && O.st.hostId===O.pid && ["bet","pick","speak","guess"].includes(O.st.phase);
 function restartGame(){
   stopRec(); stopPlay(); closeMenu(true);
-  S.teams.forEach(t=>{t.score=0;t.turns=0;}); S.round=1; S.turnTeam=0; S.history=[];
+  S.teams.forEach(t=>{t.score=0;t.turns=0;}); S.round=1; S.turnTeam=0; S.history=[]; S.extra=0; S.counted=false;
   newTurn(); go("splash","slam");
 }
 // A new word for the same team and players. Nothing is scored.
@@ -803,6 +822,9 @@ function render(){
   if(!KEEP_AUDIO) stopPlay();
   document.body.dataset.team = S.screen==="online" ? String(onlineTeamColor()) : ["title","setup","daily","solo","stats"].includes(S.screen) ? "0" : String(S.screen==="opp"?1-S.turnTeam:["reveal","drum"].includes(S.screen)?S.turn.team:S.turnTeam);
   applyTeamColors();
+  if(S.screen==="splash") saveGame();
+  if(S.screen==="final") clearGame();
+  if(updateReady && S.screen==="title") setTimeout(onUpdate,300);
   const v=VIEWS[S.screen]();
   // Only animate the screen in when it is a new screen. Same-screen updates swap in place.
   const key=S.screen+"|"+(v.key||""), still=key===lastKey; lastKey=key;
@@ -845,7 +867,9 @@ const VIEWS = {
   title(){
     return { cls:"center", html:`<div class="title"><h1 class="huge">BackSlang</h1><h1 class="huge mirror" aria-hidden="true">BackSlang</h1></div>
       <span class="chip" id="wcount" style="${WORD_COUNT?"":"visibility:hidden"}">${WORD_COUNT?WORD_COUNT.toLocaleString():"0,000"} words and phrases</span><p class="dim" style="max-width:22em">Say it. Hear it backward. Say <i>that</i>. Your teammate hears it flipped and has to guess.</p>
-      ${ONLINE_OK?`<button class="btn daily-cta" id="daily">DAILY BACKSLANG</button><button class="btn ghost" id="solo">1 player · free play</button><button class="btn" id="playOnline">PLAY ON EVERYONE'S PHONE</button><button class="btn ghost" id="play">Pass one phone around</button>`:`<button class="btn" id="play">PLAY</button>`}
+      ${savedGame()?`<button class="btn team" id="resume">↩ RESUME GAME</button><p class="dim small" style="margin-top:-8px">${resumeLine()} · <button class="link" id="dropSaved" style="padding:0">Discard</button></p>`:""}
+      ${!navigator.onLine?`<p class="offline">You're offline. Pass one phone around still works.</p>`:""}
+      ${ONLINE_OK?`<button class="btn daily-cta" id="daily" ${navigator.onLine?"":"disabled"}>DAILY BACKSLANG</button><button class="btn ghost" id="solo" ${navigator.onLine?"":"disabled"}>1 player · free play</button><button class="btn" id="playOnline" ${navigator.onLine?"":"disabled"}>PLAY ON EVERYONE'S PHONE</button><button class="btn ghost" id="play">Pass one phone around</button>`:`<button class="btn" id="play">PLAY</button>`}
       <div class="links"><button class="link" id="stats">📊 Your stats</button><button class="link" id="howBtn">How to play</button><button class="link" id="setBtn">Settings</button><button class="link" id="installLink" ${installEvt&&!standalone()?"":"hidden"}>Install app</button></div>`,
       bind(){ $("play").onclick=()=>{ ac(); SFX.go(); ensureMic(); go("setup"); };
         if($("daily")) $("daily").onclick=()=>{ ac(); SFX.go(); ensureMic(); openDaily(); };
@@ -854,7 +878,9 @@ const VIEWS = {
         $("howBtn").onclick=()=>{ SFX.tap(); openMenu("tour"); };
         $("setBtn").onclick=()=>{ SFX.tap(); openMenu("settings"); };
         $("installLink").onclick=()=>{ if(installEvt) doInstall(); else openMenu("settings"); };
-        $("stats").onclick=()=>{ ac(); openStats(); }; } };
+        $("stats").onclick=()=>{ ac(); openStats(); };
+        if($("resume")) $("resume").onclick=()=>{ ac(); SFX.go(); ensureMic(); resumeGame(); };
+        if($("dropSaved")) $("dropSaved").onclick=()=>{ clearGame(); SFX.tap(); render(); }; } };
   },
   setup(){
     const T=S.teams;
@@ -890,14 +916,14 @@ const VIEWS = {
           S.teams[i].players.splice(j,1); SFX.tap(); render(); });
         $("start").onclick=async()=>{ keep(); saveSetup(); ac();
           if(!wordsLoaded){ const b=$("start"); b.disabled=true; b.textContent="LOADING WORDS…"; await wordsReady; if(S.screen!=="setup") return; }
-          S.teams.forEach(t=>{t.score=0;t.turns=0;}); S.round=1; S.turnTeam=0; S.history=[]; S.counted=false;
+          S.teams.forEach(t=>{t.score=0;t.turns=0;}); S.round=1; S.turnTeam=0; S.history=[]; S.counted=false; S.extra=0;
           keepAwake(true); newTurn(); go("splash","slam"); };
         $("back").onclick=()=>{ keep(); saveSetup(); home(); };
       } };
   },
   splash(){
     const T=team();
-    return { cls:"center", html:`<div class="splash"><span class="kicker" style="color:#fff">${pts()?`Round ${S.round} of ${S.rounds}`:"Next up"}</span>
+    return { cls:"center", html:`<div class="splash"><span class="kicker" style="color:#fff">${pts()?(S.round>S.rounds?"Tie breaker":`Round ${S.round} of ${S.rounds}`):"Next up"}</span>
       <h1 class="huge">${esc(T.name)}<br>TEAM</h1>
       <div class="who"><div><span>Speaker</span><div class="av">${esc(speaker().slice(0,1).toUpperCase())}</div><b>${esc(speaker())}</b></div>
       <div><span>Guesser</span><div class="av">${esc(guesser().slice(0,1).toUpperCase())}</div><b>${esc(guesser())}</b></div></div>
@@ -995,7 +1021,7 @@ const VIEWS = {
     return { cls:"center", html:`<div class="drum">🥁</div><h2 class="big-t">${pts()?`“${esc(S.turn.guess||"…")}”`:"And the word was…"}</h2>` };
   },
   reveal(){
-    const t=S.turn, ok=t.correct, d=ok?pointsFor(t.level):-penaltyFor(t.level), last=pts() && S.round>S.rounds;
+    const t=S.turn, ok=t.correct, d=ok?pointsFor(t.level):-penaltyFor(t.level), last=pts() && S.round>S.rounds+(S.extra||0);
     const hearer=t.log.guesser;
     return { cls:"center"+(pts()&&!ok?" shake":""), html:`
       ${pts()?`<div class="stamp ${ok?"good":"bad"}">${ok?"NAILED IT":t.timedOut&&!t.guess.trim()?"TIME'S UP":t.guess?"NOPE":"GAVE UP"}</div>`:""}
@@ -1022,11 +1048,14 @@ const VIEWS = {
     return { cls:"center", html:`<div class="splash"><div style="font-size:4rem;line-height:1">🏆</div>
       <h1 class="huge">${pts()?(tie?"IT'S A TIE":esc(w.name)+" WINS"):"GG!"}</h1>
       <p class="d" style="font-size:1.6rem">${pts()?`${A.score} : ${B.score}`:`${esc(A.name)} ${tally(0)} · ${esc(B.name)} ${tally(1)}`}</p></div>
-      <button class="btn" id="again">REMATCH</button><button class="btn ghost" id="shareG">📤 Share result</button><button class="btn ghost" id="newg">New setup</button>
+      ${pts()&&tie&&S.history.length?`<button class="btn" id="tieB">⚡ TIE BREAKER ROUND</button>`:""}
+      <button class="btn ${pts()&&tie&&S.history.length?"ghost":""}" id="again">REMATCH</button><button class="btn ghost" id="shareG">📤 Share result</button><button class="btn ghost" id="newg">New setup</button>
+      ${awardsHTML(S.history,pts())}
       <div class="card" style="width:100%;box-sizing:border-box;text-align:left"><span class="lbl">Every turn</span>
       ${S.history.map(h=>`<p>${esc(S.teams[h.team].name)} · <b>${esc(h.word)}</b> <span class="dim">${esc(h.speaker||"")} → ${esc(h.guesser||"")}</span> ${pts()?`<span style="color:${h.d>0?"var(--good)":"var(--bad)"}">${h.d>0?"+":"−"}${Math.abs(h.d)}</span>`:(h.ok===true?"✅":h.ok===false?"❌":"")}</p>`).join("")||`<p class="dim">No turns played.</p>`}</div>`,
       bind(){
-        $("again").onclick=()=>{ S.teams.forEach(t=>{t.score=0;t.turns=0;}); S.round=1; S.turnTeam=0; S.history=[]; S.counted=false; newTurn(); go("splash","slam"); };
+        $("again").onclick=()=>{ S.teams.forEach(t=>{t.score=0;t.turns=0;}); S.round=1; S.turnTeam=0; S.history=[]; S.counted=false; S.extra=0; newTurn(); go("splash","slam"); };
+        if($("tieB")) $("tieB").onclick=()=>{ S.extra=(S.extra||0)+1; S.counted=false; newTurn(); go("splash","slam"); };
         $("newg").onclick=()=>go("setup","tap");
         $("shareG").onclick=()=>shareOut(gameShareText(S.teams.map(t=>t.name),S.teams.map(t=>t.score),S.history,pts(),S.rounds),$("shareG"));
       } };
@@ -1059,6 +1088,47 @@ async function shareOut(text,btn){
 // Pass one phone: a turn counts once its result is settled (the reveal screen is left). Casual turns
 // nobody marked as got or missed are not counted.
 function teamStat(t){ if(t.counted || t.correct==null || !t.word) return; t.counted=true; statWord("team",t.correct,t.cat,t.drawn?diffKey(okDiff(S.diff)):null); }
+// QR code for the room link. The generator (docs/qrcode.js, MIT) loads only when someone opens it.
+let qrLib=null;
+function loadQR(){ if(window.qrcode) return Promise.resolve(); if(qrLib) return qrLib;
+  qrLib=new Promise((res,rej)=>{ const sc=document.createElement("script"); sc.src="qrcode.js"; sc.onload=res; sc.onerror=()=>{ qrLib=null; rej(); }; document.head.appendChild(sc); }).catch(()=>{}); return qrLib; }
+function qrSVG(text){
+  if(!window.qrcode){ loadQR().then(()=>orender()); return ""; }
+  try{ const q=qrcode(0,"M"); q.addData(text); q.make(); const n=q.getModuleCount(); let d="";
+    for(let y=0;y<n;y++) for(let x=0;x<n;x++) if(q.isDark(y,x)) d+=`M${x} ${y}h1v1h-1z`;
+    return `<svg viewBox="-2 -2 ${n+4} ${n+4}" shape-rendering="crispEdges"><path d="${d}" fill="#2a2622"/></svg>`; }catch(e){ return ""; }
+}
+// End-of-game awards from the turn history (one-phone and online games both keep speaker and guesser names).
+function awardsHTML(history,points){
+  const best=key=>{ const m=new Map(); history.forEach(h=>{ if(h[key] && h.ok) m.set(h[key],(m.get(h[key])||0)+1); });
+    let top=null; m.forEach((v,k)=>{ if(!top || v>top[1]) top=[k,v]; }); return top; };
+  const sp=best("speaker"), gs=best("guesser");
+  const big=points ? history.filter(h=>h.ok && h.level).sort((a,b)=>b.level-a.level)[0] : null;
+  let run=null; [0,1].forEach(t=>{ let n=0; history.filter(h=>h.team===t).forEach(h=>{ n=h.ok?n+1:0; if(n>1 && (!run||n>run[1])) run=[t,n]; }); });
+  const names = S.screen==="online"&&O.st ? O.st.teamNames : S.teams.map(t=>t.name);
+  const cards=[ sp&&["Best speaker",sp[0],`${sp[1]} word${sp[1]>1?"s":""} got across`], gs&&["Sharpest ears",gs[0],`${gs[1]} guessed right`],
+    big&&["Biggest win",big.word,`${big.level} syllables, +${pointsFor(big.level)}`], run&&["Hot streak",names[run[0]],`${run[1]} in a row`] ].filter(Boolean);
+  return cards.length ? `<div class="awards">${cards.map(([l,n,d])=>`<div><span>${l}</span><b>${esc(n)}</b><em>${esc(d)}</em></div>`).join("")}</div>` : "";
+}
+// A one-phone game is saved at the start of each turn, so closing the app or a reload can pick it up again.
+const GKEY="bs-game";
+function saveGame(){ try{ localStorage.setItem(GKEY,JSON.stringify({at:Date.now(),teams:S.teams,mode:S.mode,source:S.source,category:S.category,diff:S.diff,guesserPlays:S.guesserPlays,rounds:S.rounds,timer:S.timer,round:S.round,turnTeam:S.turnTeam,history:S.history,extra:S.extra||0})); }catch(e){} }
+function clearGame(){ try{ localStorage.removeItem(GKEY); }catch(e){} }
+function savedGame(){ try{ const g=JSON.parse(localStorage.getItem(GKEY)||"null"); if(g && Date.now()-g.at<24*3600e3 && g.history && g.history.length) return g; }catch(e){} return null; }
+function resumeLine(){ const g=savedGame(); if(!g) return ""; const [A,B]=g.teams;
+  return g.mode==="points" ? `${esc(A.name)} ${A.score} : ${B.score} ${esc(B.name)} · round ${Math.min(g.round,g.rounds)} of ${g.rounds}` : `${esc(A.name)} vs ${esc(B.name)} · turn ${g.history.length+1}`; }
+async function resumeGame(){
+  const g=savedGame(); if(!g) return; if(!wordsLoaded) await wordsReady;
+  const {at,...rest}=g; Object.assign(S,rest); S.counted=false; keepAwake(true); newTurn(); go("splash","slam");
+}
+function announce(text){ const el=$("live"); if(el){ el.textContent=""; setTimeout(()=>{ el.textContent=text; },50); } }
+function showToast(text,btn,fn){ const old=$("toast"); if(old) old.remove();
+  document.body.insertAdjacentHTML("beforeend",`<div class="toast" id="toast" role="status"><span>${esc(text)}</span>${btn?`<button id="toastBtn">${esc(btn)}</button>`:""}<button id="toastX" aria-label="Dismiss" style="background:none;padding:6px">✕</button></div>`);
+  $("toastX").onclick=()=>$("toast").remove();
+  if(btn) $("toastBtn").onclick=()=>{ $("toast").remove(); fn&&fn(); }; }
+// A new service worker took over: offer a reload, but never in the middle of a game.
+let updateReady=false, updateShown=false;
+function onUpdate(){ updateReady=true; if(updateShown) return; if(freeScreen() && S.screen!=="online" && !$("toast")) { updateShown=true; showToast("A new version of BackSlang is ready.","Refresh",()=>location.reload()); } }
 function t_hint(){ return `Category: ${S.turn.cat}${pts()?` · worth ${pointsFor(S.turn.level)}`:""}`; }
 function applyScore(sign){ const t=S.turn, d=t.correct?pointsFor(t.level):-penaltyFor(t.level); S.teams[t.team].score+=sign*d; if(sign>0) t.log.d=d; }
 function finish(correct){
@@ -1071,6 +1141,7 @@ function finish(correct){
     S.teams[t.team].turns++;
     S.turnTeam=1-S.turnTeam; if(S.turnTeam===0) S.round++;
     go("reveal"); SFX.slam();
+    announce(`The word was ${t.word}. `+(pts()?(correct?`Correct, plus ${pointsFor(t.level)}.`:`Missed, minus ${penaltyFor(t.level)}.`):""));
     if(pts()){ countUp($("sc"+t.team),before,S.teams[t.team].score); if(correct){ setTimeout(()=>{SFX.win();confetti();buzz(60);},150); } else setTimeout(()=>{SFX.lose();buzz([80,60,80]);},150); }
   },1500);
 }
@@ -1493,7 +1564,8 @@ function connect(code){
     let m; try{ m=JSON.parse(ev.data); }catch(e){ return; }
     if(m.type==="state"){ const prev=O.st; O.st=m.state; onState(prev); }
     else if(m.type==="play"){ if(O.selfPlay && Date.now()-O.selfPlay<8000){ O.selfPlay=0; } else playGuesserClip(); }
-    else if(m.type==="error"){ O.err=m.message; orender(); }
+    else if(m.type==="error"){ O.err=m.message; if(!O.st){ O.closed=true; try{ ws.close(); }catch(e){} O.ws=null; O.code=""; } orender(); }
+    else if(m.type==="kicked"){ leaveRoom(); O.err="The host removed you from this room."; orender(); }
   };
   ws.onclose = ()=>{ if(O.closed || ws!==O.ws) return; O.retry++; clearTimeout(O.rt); O.rt=setTimeout(()=>{ if(!O.closed && ws===O.ws) connect(O.code); }, Math.min(5000, 500*O.retry)); };
 }
@@ -1550,7 +1622,7 @@ function onState(prev){
   }
   if(prev && prev.phase!=="final" && s.phase==="final" && s.players[O.pid]) statGame("online");
   if(s.phase==="reveal" && t && O.lastReveal!==t.n && prev){
-    O.lastReveal=t.n; SFX.slam();
+    O.lastReveal=t.n; SFX.slam(); announce(`The word was ${t.word}.`+(s.settings.mode==="points"?(t.correct?" Correct.":" Missed."):""));
     if(s.settings.mode==="points"){ if(t.correct){ setTimeout(()=>{SFX.win();confetti();buzz(60);},150); } else setTimeout(()=>{SFX.lose();buzz([80,60,80]);},150); }
   }
   if(s.phase==="guess" && t.guesserId===O.pid) getClip("copy").catch(()=>{});
@@ -1600,14 +1672,17 @@ function onlineJoin(){
 const ONLINE_VIEWS = {
   lobby(){
     const s=O.st, host=s.hostId===O.pid, link=location.origin+location.pathname+"?room="+O.code;
-    const col = t => `<div class="${t?"tB":"tA"}"><div class="row" style="align-items:center"><b class="d" style="font-size:1.3rem">${esc(s.teamNames[t])}</b></div>
-      ${s.order.filter(id=>s.players[id] && s.players[id].team===t).map(id=>`<div class="pl ${s.connected.includes(id)?"":"off"}">${esc(oname(id))}${id===s.hostId?" 👑":""}${id===O.pid?" (you)":""}</div>`).join("")||`<div class="dim">Nobody yet</div>`}
+    // Anyone on a team can rename it; the host can remove a player (for example a phone that left for good).
+    const col = t => `<div class="${t?"tB":"tA"}"><div class="row" style="align-items:center">${O.editTeam===t?`<input class="inp sm" id="tn${t}" maxlength="16" value="${esc(s.teamNames[t])}" aria-label="Team name">`
+        :omyTeam()===t?`<button class="tname d" id="tnb${t}" aria-label="Rename ${esc(s.teamNames[t])}">${esc(s.teamNames[t])} <span class="dim" style="font-size:.8rem">✏️</span></button>`:`<b class="d" style="font-size:1.3rem">${esc(s.teamNames[t])}</b>`}</div>
+      ${s.order.filter(id=>s.players[id] && s.players[id].team===t).map(id=>`<div class="pl ${s.connected.includes(id)?"":"off"}">${esc(oname(id))}${id===s.hostId?" 👑":""}${id===O.pid?" (you)":""}${host&&id!==O.pid?`<button class="kick" data-kick="${esc(id)}" aria-label="Remove ${esc(oname(id))}">✕</button>`:""}</div>`).join("")||`<div class="dim">Nobody yet</div>`}
       ${omyTeam()!==t?`<button class="btn ghost" data-team="${t}" style="font-size:.95rem;padding:10px">Join ${esc(s.teamNames[t])}</button>`:""}</div>`;
     const st=s.settings, cats=[...CATS,"Mixed"];
     const ready = [0,1].every(t=>s.order.filter(id=>s.players[id]&&s.players[id].team===t).length>=2);
     return { html:`<div class="center" style="display:flex;flex-direction:column;align-items:center;gap:6px">
         <span class="kicker">Room code</span><div class="code">${esc(O.code)}</div>
-        <button class="btn ghost" id="share" style="width:auto;padding:10px 18px;font-size:1rem">📲 Invite players</button></div>
+        <div class="row" style="gap:8px"><button class="btn ghost" id="share" style="width:auto;padding:10px 16px;font-size:1rem">📲 Invite</button><button class="btn ghost" id="qrBtn" style="width:auto;padding:10px 16px;font-size:1rem" aria-expanded="${!!O.showQR}">${O.showQR?"Hide QR":"QR code"}</button></div>
+        ${O.showQR?`<div class="qr" id="qr" role="img" aria-label="QR code that opens this room">${qrSVG(link)||`<div class="dots" style="color:var(--a)"><i></i><i></i><i></i></div>`}</div><p class="dim small">Scan with a phone camera to join.</p>`:""}</div>
       <div class="card"><div class="teamrow">${col(0)}${col(1)}</div></div>
       ${host?`<div class="card">
         <span class="lbl">Mode</span>${seg("mode",[["points","🏆 Points"],["casual","🎉 Casual"]],st.mode)}
@@ -1621,6 +1696,11 @@ const ONLINE_VIEWS = {
       :`<div class="card center"><p class="dim">${esc(oname(s.hostId))} is setting up: ${st.mode==="points"?"Points":"Casual"} · ${esc(st.category)} · ${esc(DIFFS.find(([v])=>v===okDiff(st.difficulty))[1])} · ${st.source==="opponent"?"other team picks":"random words"}${st.timer?` · ${st.timer} sec timer`:""}</p></div>${waitCard("Waiting for the host","")}`}`,
       bind(){
         document.querySelectorAll("[data-team]").forEach(b=>b.onclick=()=>{ SFX.tap(); send({type:"team",team:+b.dataset.team}); });
+        $("qrBtn").onclick=()=>{ SFX.tap(); O.showQR=!O.showQR; if(O.showQR) loadQR().then(()=>orender()); orender(); };
+        document.querySelectorAll("[data-kick]").forEach(b=>b.onclick=()=>{ if(b.dataset.armed){ SFX.tap(); send({type:"kick",pid:b.dataset.kick}); return; } b.dataset.armed="1"; b.textContent="Remove?"; });
+        [0,1].forEach(t=>{ const b=$("tnb"+t); if(b) b.onclick=()=>{ O.editTeam=t; orender(); const i=$("tn"+t); if(i){ i.focus(); i.select(); } };
+          const i=$("tn"+t); if(i){ const done=()=>{ if(O.editTeam!==t) return; O.editTeam=null; const v=i.value.trim(); if(v && v!==s.teamNames[t]) send({type:"teamName",team:t,name:v}); orender(); };
+            i.onkeydown=e=>{ if(e.key==="Enter") done(); if(e.key==="Escape"){ O.editTeam=null; orender(); } }; i.onblur=done; } });
         $("share").onclick=async()=>{ try{ if(navigator.share){ await navigator.share({title:"BackSlang",text:"Join my game. Room code "+O.code,url:link}); return; } }catch(e){ return; }
           try{ await navigator.clipboard.writeText(link); $("share").textContent="Link copied"; }catch(e){ $("share").textContent=link; } };
         if(host){
@@ -1747,11 +1827,13 @@ const ONLINE_VIEWS = {
     return { cls:"center", html:`<div class="splash"><div style="font-size:4rem;line-height:1">🏆</div>
       <h1 class="huge">${pts_?(tie?"IT'S A TIE":esc(s.teamNames[wi])+" WINS"):"GG!"}</h1>
       <p class="d" style="font-size:1.6rem">${pts_?`${A} : ${B}`:`${esc(s.teamNames[0])} ${tally(0)} · ${esc(s.teamNames[1])} ${tally(1)}`}</p></div>
-      ${host?`<button class="btn" id="again">REMATCH</button><button class="btn ghost" id="lobby">Back to lobby</button>`:`<p class="dim">Waiting for ${esc(oname(s.hostId))} to start a rematch</p>`}
+      ${host&&pts_&&tie&&s.history.length?`<button class="btn" id="tieB">⚡ TIE BREAKER ROUND</button>`:""}
+      ${host?`<button class="btn ${pts_&&tie&&s.history.length?"ghost":""}" id="again">REMATCH</button><button class="btn ghost" id="lobby">Back to lobby</button>`:`<p class="dim">Waiting for ${esc(oname(s.hostId))} to start ${pts_&&tie?"a tie breaker or ":""}a rematch</p>`}
       <button class="btn ghost" id="shareG">📤 Share result</button>
+      ${awardsHTML(s.history,pts_)}
       <div class="card" style="width:100%;box-sizing:border-box;text-align:left"><span class="lbl">Every turn</span>
       ${s.history.map(h=>`<p>${esc(s.teamNames[h.team])} · <b>${esc(h.word)}</b> <span class="dim">${esc(h.speaker||"")} → ${esc(h.guesser||"")}</span> ${pts_?`<span style="color:${h.d>0?"var(--good)":"var(--bad)"}">${h.d>0?"+":"−"}${Math.abs(h.d)}</span>`:(h.ok===true?"✅":h.ok===false?"❌":"")}</p>`).join("")||`<p class="dim">No turns played.</p>`}</div>`,
-      bind(){ if(host){ $("again").onclick=()=>send({type:"start"}); $("lobby").onclick=()=>send({type:"lobby"}); }
+      bind(){ if(host){ $("again").onclick=()=>send({type:"start"}); $("lobby").onclick=()=>send({type:"lobby"}); if($("tieB")) $("tieB").onclick=()=>{ SFX.slam(); send({type:"tiebreak"}); }; }
         $("shareG").onclick=()=>shareOut(gameShareText(s.teamNames,s.scores,s.history,pts_,s.settings.rounds),$("shareG")); } };
   }
 };
@@ -1781,5 +1863,12 @@ document.addEventListener("visibilitychange",()=>{
 });
 
 </script>
-<script>if("serviceWorker" in navigator) addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
+<script>if("serviceWorker" in navigator) addEventListener("load",()=>navigator.serviceWorker.register("sw.js").then(reg=>{
+  // Only an update counts: the very first install has no controller yet.
+  reg.addEventListener("updatefound",()=>{ const w=reg.installing; if(!w || !navigator.serviceWorker.controller) return;
+    w.addEventListener("statechange",()=>{ if(w.state==="activated") onUpdate(); }); });
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) reg.update().catch(()=>{}); });
+}).catch(()=>{}));
+addEventListener("online",()=>{ if(S.screen==="title" && !S.menu) render(); });
+addEventListener("offline",()=>{ if(S.screen==="title" && !S.menu) render(); });</script>
 </body></html>
