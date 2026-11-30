@@ -39,6 +39,9 @@ def syl(phrase):
     return total
 
 random.seed(7)
+# 2026-11-30: players now read a spelled backward clue (docs/gib.js), so one-syllable words are too easy
+# and longer phrases (up to 8 syllables) are fair game.
+MIN_SYL, MAX_SYL = 2, 8
 # Recognizable things only: real names, places, titles, brands and plain nouns.
 # No adjective + noun combos, and no syllable limit (every entry is kept, filed by syllable count).
 from lists2 import PEOPLE as FAMOUS, CHARACTERS, MOVIES_TV, BRANDS, PLACES_EXTRA, SPORTS
@@ -68,7 +71,7 @@ def add(cat, phrase, cap=None):
     k = phrase.lower()
     if not phrase or k in seen: return False
     n = syl_any(phrase)
-    if n < 1 or n > 6: dropped.append(phrase); return False
+    if n < MIN_SYL or n > MAX_SYL: dropped.append(phrase); return False
     seen.add(k); out[cat].setdefault(n, []).append(phrase); return True
 
 for p in SAYINGS.split("|"): add("Sayings", p)
@@ -90,6 +93,15 @@ for n_ in items(THINGS): add("Things", n_)
 for cat, src in [("Sports", SPORTS_MORE), ("Characters", CHARACTERS_MORE), ("Movies & TV", MOVIES_MORE), ("Places", PLACES_MORE),
                  ("Animals", ANIMALS_MORE), ("Food", FOOD_MORE), ("Things", THINGS_MORE)]:
     for p in src.split("|"): add(cat, p)
+
+# 2026-11-30 harder entries (lists4.py): long names, titles and set phrases for the spelled clues.
+import lists4
+for cat, src in [("Places", lists4.PLACES), ("People", lists4.PEOPLE), ("Characters", lists4.CHARACTERS), ("Movies & TV", lists4.MOVIES),
+                 ("Music", lists4.MUSIC), ("Brands", lists4.BRANDS), ("Sports", lists4.SPORTS), ("Video Games", lists4.VIDEO_GAMES),
+                 ("Animals", lists4.ANIMALS), ("Food", lists4.FOOD), ("Things", lists4.THINGS), ("Nature", lists4.NATURE),
+                 ("Body", lists4.BODY), ("Clothing", lists4.CLOTHING), ("Vehicles", lists4.VEHICLES), ("Holidays", lists4.HOLIDAYS),
+                 ("Toys & Games", lists4.TOYS), ("Sayings", lists4.SAYINGS)]:
+    for p in src: add(cat, p)
 
 g = geonamescache.GeonamesCache()
 ascii_ok = lambda s: re.fullmatch(r"[A-Za-z .'\-]+", s) is not None

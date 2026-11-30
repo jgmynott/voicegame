@@ -2,6 +2,12 @@
 // phone over WebSockets, and stores the audio clips so each phone can fetch them.
 import { DurableObject } from "cloudflare:workers";
 import DAILY from "./daily-words.js";
+import "../docs/gib.js";
+import { LEX, SYMBOLS, CHARS } from "./lexicon.js";
+
+// Spelled backward clues (docs/gib.js) with the full CMU pronunciation dictionary (src/lexicon.js).
+const lookup = globalThis.Gib.packedLookup(LEX, SYMBOLS, CHARS);
+const clueFor = w => globalThis.Gib.clue(w, lookup);
 
 const PTS_PER_SYL = 10;
 const pointsFor = s => s * PTS_PER_SYL;
@@ -27,6 +33,11 @@ export default {
       const r = await ttsAudio(env, w, `${url.origin}/api/say?w=${encodeURIComponent(w.toLowerCase())}&v=2`);
       if (!r.ok) return r;
       return new Response(r.body, { headers: { "content-type": r.headers.get("content-type"), "cache-control": "public, max-age=86400" } });
+    }
+    if (url.pathname === "/api/clue" && req.method === "GET") {
+      const t = (url.searchParams.get("t") || "").trim().slice(0, 80);
+      if (!t) return json({ clue: "" }, { status: 400 });
+      return json({ clue: clueFor(t) }, { headers: { "cache-control": "public, max-age=86400" } });
     }
     if (url.pathname.startsWith("/api/")) return new Response("Not found", { status: 404 });
     return env.ASSETS.fetch(req);
@@ -143,7 +154,7 @@ async function ttsAudio(env, text, cacheUrl) {
 async function daily(req, env, url) {
   const t = dailyToday();
   if (url.pathname === "/api/daily" && req.method === "GET")
-    return json({ n: t.n, date: t.date, cat: t.cat, maxGuesses: DAILY_GUESSES });
+    return json({ n: t.n, date: t.date, cat: t.cat, maxGuesses: DAILY_GUESSES, clue: clueFor(t.word) });
   if (url.pathname === "/api/daily/audio" && req.method === "GET") {
     const r = await dailyAudio(env, t, url.origin);
     if (!r.ok) return r;
@@ -261,7 +272,7 @@ export class Room extends DurableObject {
     let pool = list.filter(([w]) => !used.has(w)); if (!pool.length) pool = list;
     const [w, n] = pool[Math.floor(Math.random() * pool.length)];
     this.s.used.push(w); if (this.s.used.length > 3000) this.s.used.splice(0, 1000);
-    return { word: w, syl: n };
+    return { word: w, syl: n, clue: clueFor(w) };
   }
 
   async save() { await this.ctx.storage.put("s", this.s); this.broadcast(); }
@@ -369,23 +380,23 @@ export class Room extends DurableObject {
           await this.newTurn(); break;
         }
         case "bet": {
-          if (s.phase !== "bet" || pid !== t.speakerId || !(m.level >= 1 && m.level <= 6)) return;
+          if (s.phase !== "bet" || pid !== t.speakerId || !(m.level >= 2 && m.level <= 7)) return;
           t.level = m.level; await this.afterBet(); break;
         }
         case "pick": {
           if (s.phase !== "pick" || this.teamOf(pid) === t.team) return;
           if (m.random) { Object.assign(t, await this.draw(t.cat, pts ? t.level : null), { drawn: true }); }
-          else { const w = clean(m.word, 60); if (!w) return; t.word = w; t.drawn = false; }
+          else { const w = clean(m.word, 60); if (!w) return; t.word = w; t.clue = clueFor(w); t.drawn = false; }
           t.pickedBy = pid; s.phase = "speak"; break;
         }
         case "shuffle": {
-          if (s.phase !== "speak" || pid !== t.speakerId || !t.drawn || t.clips.orig) return;
+          if (s.phase !== "speak" || pid !== t.speakerId || !t.drawn || t.clips.copy) return;
           Object.assign(t, await this.draw(t.cat, pts ? t.level : null)); break;
         }
         case "speakerListen": if (s.phase === "speak" && pid === t.speakerId && t.sPlays > 0) t.sPlays--; break;
         case "redoOrig": if (s.phase === "speak" && pid === t.speakerId) { t.clips = { orig: false, copy: false }; t.sPlays = s.settings.speakerPlays; } break;
         case "send": {
-          if (s.phase !== "speak" || pid !== t.speakerId || !t.clips.orig || !t.clips.copy) return;
+          if (s.phase !== "speak" || pid !== t.speakerId || !t.clips.copy) return;
           s.phase = "guess"; break;
         }
         case "listen": {
