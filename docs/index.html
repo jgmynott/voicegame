@@ -692,7 +692,7 @@ const freeScreen = () => ["title","setup","daily","solo","stats"].includes(S.scr
 const logoHTML = () => `<button class="logo" id="homeBtn" aria-label="${S.screen==="title"?"BackSlang":"Back to the home screen"}">${S.screen==="title"?"":`<span class="bk" aria-hidden="true">‹</span>`}<span>Back</span><span class="w">Slang</span></button>`;
 function helpHTML(){
   if(S.screen==="daily") return `<ul><li>One word a day, the same for everyone. A new one comes at midnight New York time.</li>
-      <li>The clue is the word spelled backward by sound: "uh-STEEP" is pizza said in reverse. The capital letters are the loud part.</li>
+      <li>The clue is a string of words that sounds like the answer said in reverse: "a steep" flipped is pizza.</li><li>Read it smoothly, like one long word with no pauses. Pauses get flipped too.</li>
       <li>Tap Read it out loud, read the clue, then Flip mine to hear your recording forward.</li>
       <li>Still stuck? Open "Hear it said backward" to hear a voice say the word in reverse.</li>
       <li>You get 5 guesses. After each miss you get a hint: syllables, then the number of words, then first letters, then more letters.</li>
@@ -701,12 +701,12 @@ function helpHTML(){
   if(S.screen==="stats") return `<ul><li>Every word you finish in any mode counts: Daily, Free play, games on one phone, and online games where you are the Guesser.</li>
       <li>Accuracy is words guessed out of words played. Skipped or revealed words count as misses.</li>
       <li>Your stats are saved on this phone and backed up under your stats code. Enter the code on another phone to combine them.</li></ul>`;
-  if(S.screen==="solo") return `<ul><li>A random word or phrase, spelled backward by sound. Capitals mark the loud part.</li>
+  if(S.screen==="solo") return `<ul><li>A random word or phrase. The clue sounds like it said in reverse. Read it smoothly, with no pauses.</li>
       <li>Read it out loud and flip your recording to hear it forward.</li><li>Guess as many times as you like. Hints and Reveal are there if you're stuck.</li></ul>`;
   return `<ul>
       <li>2 teams of 2 to 4 players. Teams take turns, and teammates rotate between Speaker and Guesser.</li>
       <li>The other team picks a word in the category (or the app draws one).</li>
-      <li>The game spells the word backward by sound (pizza becomes "uh-STEEP"). The Speaker reads that clue out loud and records it.</li>
+      <li>The game turns the word into a clue that sounds like it said in reverse (pizza becomes "a steep"). The Speaker reads that clue out loud, smoothly, and records it.</li>
       <li>The Guesser sees the same clue and works out the word. The Speaker's recording, flipped forward, is there as extra help.</li>
       <li>Points mode: bet 2 to 7 syllables. Win ${PTS_PER_SYL} points per syllable, miss and lose half.</li>
     </ul>
@@ -757,7 +757,7 @@ function settingsHTML(){
 }
 function aboutHTML(){
   return `<div class="set small">
-    <p>BackSlang is a party game about saying words backward. Every word comes spelled backward by sound. Read it out loud, flip the recording, and see if your teammate can work out what it says.</p>
+    <p>BackSlang is a party game about saying words backward. Every word comes as a clue that sounds like it said in reverse. Read it out loud, flip the recording, and see if your teammate can work out what it says.</p>
     <span class="lbl">Privacy</span>
     <ul><li>No accounts, no ads and no tracking scripts.</li>
     <li>Pass one phone, Daily and Free play: your recordings stay on this phone and are gone when you close the game.</li>
@@ -769,7 +769,7 @@ function aboutHTML(){
     <p class="dim">${esc(location.host||"BackSlang")} · version 2026.11.25</p></div>`;
 }
 const TOUR=[
-  ["🔤","Read the clue","Every word comes spelled backward by sound. Pizza is \"uh-STEEP\". Capitals mark the loud part."],
+  ["🔤","Read the clue","Every word comes as a clue that sounds like it said in reverse. \"a steep\" flipped is pizza. Read it smoothly, with no pauses."],
   ["🗣️","Say it","The Speaker reads the clue out loud and records it. The game flips the recording forward."],
   ["🤔","Guess it","The Guesser sees the same clue and works out the word, with the flipped recording as extra help. In Points mode you bet on longer words for more points."],
   ["🎯","Ways to play","Daily: one word a day, the same for everyone. Free play: practice on your own. Team game: two teams, on one phone or everyone's own phone."]];
@@ -1002,7 +1002,7 @@ const VIEWS = {
       ${t.drawn&&!done?`<button class="btn ghost" id="shuffle" style="width:auto;padding:10px 18px">🔀 Shuffle</button>`:""}
       <span class="lbl" style="margin-bottom:-6px">Read this out loud</span>
       ${clueHTML(t.clue,true)}
-      <p class="dim" style="margin:0">It's your word spelled backward by sound. ${esc(guesser())} sees it too, plus your recording flipped.</p>
+      <p class="dim" style="margin:0">It sounds like your word said in reverse. Say it smoothly, like one long word. ${esc(guesser())} sees it too, plus your recording flipped.</p>
       ${micHTML(done?"Recorded! Tap to redo":"Tap to record",done)}
       ${done?`<button class="btn ghost" id="mine">🔄 Hear it flipped</button><button class="btn team" id="send">SEND TO ${esc(guesser().toUpperCase())}</button>`:""}`,
       bind(){
@@ -1285,10 +1285,10 @@ VIEWS.daily = function(){
   }
   const L=D.local, mine=L.mine;
   return { cls:"center", html:`<span class="kicker">Daily BackSlang #${D.info.n} · ${esc(D.info.cat)}</span>
-    ${st.guesses.length?"":`<p class="howto">Today's word, spelled backward by sound. Guess it in ${max} tries. Each miss shows how close you were and gives you a hint.</p>`}
+    ${st.guesses.length?"":`<p class="howto">The clue sounds like today's word said in reverse. Guess it in ${max} tries. Each miss shows how close you were and gives you a hint.</p>`}
     ${clueHTML(D.info.clue,true)}
     <div class="row" style="gap:10px"><button class="btn ghost" id="rec">${activeRec?"■ Stop":"🎙 Read it out loud"}</button><button class="btn ghost" id="flip" ${mine?"":"disabled"}>🔄 Flip mine</button></div>
-    <p class="dim" style="margin:0">Read the clue out loud and record it, then flip your recording to hear the word.</p>
+    <p class="dim" style="margin:0">Read the clue out loud smoothly, with no pauses, then flip your recording to hear the word.</p>
     ${D.rev?`<details class="xtra"><summary>Still stuck? Hear it said backward</summary><div class="lrow"><button class="play sm" id="pl" aria-label="Play backward">${ICON.rew}</button>${speedSeg()}</div></details>`:""}
     ${rows}${legend}${hints}
     <input class="inp" id="dg" autocomplete="off" autocapitalize="off" placeholder="Your guess" value="${esc(D.draft)}">
@@ -1785,7 +1785,7 @@ const ONLINE_VIEWS = {
       ${t.drawn&&!done?`<button class="btn ghost" id="shuffle" style="width:auto;padding:10px 18px">🔀 Shuffle</button>`:""}
       <span class="lbl" style="margin-bottom:-6px">Read this out loud</span>
       ${clueHTML(t.clue,true)}
-      <p class="dim" style="margin:0">It's your word spelled backward by sound. ${esc(oname(t.guesserId))} sees it too, plus your recording flipped.</p>
+      <p class="dim" style="margin:0">It sounds like your word said in reverse. Say it smoothly, like one long word. ${esc(oname(t.guesserId))} sees it too, plus your recording flipped.</p>
       ${micHTML(L.uploading?"Sending…":done?"Recorded! Tap to redo":"Tap to record",done)}
       ${done&&L.copy?`<button class="btn ghost" id="mine">🔄 Hear it flipped</button>`:""}
       ${done?`<button class="btn team" id="send">SEND TO ${esc(oname(t.guesserId).toUpperCase())}</button>`:""}${errHTML()}`,

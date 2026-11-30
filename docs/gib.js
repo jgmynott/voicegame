@@ -1,11 +1,13 @@
-// BackSlang clue maker: turns a word or phrase into a spelled-out "backward" version, written the way
-// it sounds, not letter by letter. "pizza" (P IY T S AH) becomes "uh-STEEP": read it out loud, record
-// it, flip the recording, and you hear "pizza".
+// BackSlang clue maker. A clue is something you read out loud that, once the recording is flipped,
+// sounds like the answer. "pot roast" said in reverse is t-s-w-oh-r-t-ah-p, which reads as "its war tahp".
 //
-// How: take the pronunciation (CMU dictionary phonemes), reverse the whole phrase sound by sound, then
-// write the reversed sounds back out in plain English spelling, split into syllables, with the
-// stressed syllable in capitals. Glides that run the wrong way when reversed are written out:
-// "eye" (ah-ee) reversed is "yah", "go" (oh-oo) reversed is "woag", "ch" (t-sh) reversed is "sht".
+// soundAlikeClue (the clue the game shows): reverse the answer's pronunciation (CMU dictionary phonemes)
+// sound by sound, then cover the reversed sounds with everyday words that sound the same (src/vocab.js),
+// spelling a syllable out only where no word fits. Real words are easy to say smoothly and put the word
+// breaks in new places, so the clue doesn't give the answer away when read backward letter by letter.
+// List words get the best of several candidates, judged by speech synthesis (tools/pickclues.py).
+//
+// clue (fallback, offline only): the reversed sounds spelled syllable by syllable ("uh-STEEP").
 //
 // Used by the page (docs/index.html), the Worker (src/worker.js, /api/clue) and tools/clues.mjs.
 // Plain script: it sets globalThis.Gib.
@@ -209,7 +211,104 @@
     };
   }
 
+  // ---------- Sound-alike clues: real words that flip into the answer ----------
+  // A clue spelled letter by letter from reversed sounds ("tswore tahp") is hard to say right and easy to
+  // read backward. So the clue is built from everyday words instead: the reversed sounds of the answer
+  // are cut into pieces that each sound like a common word ("pot roast" reversed is t-s-w-oh-r-t-ah-p,
+  // which is "it's wore top"). People read real words naturally, so the recording flips back cleanly,
+  // and the word breaks land in new places, which hides the answer. Only where no word fits does a
+  // spelled syllable fill the gap.
+  const FWD = { AY: ["AA", "Y"], EY: ["EH", "Y"], OY: ["AO", "Y"], OW: ["OH", "W"], AW: ["AA", "W"] };
+  function forward(ph) {
+    const out = [];
+    for (const p of ph) {
+      const b = base(p), s = (p.match(/\d/) || [""])[0];
+      if (b === "CH") out.push("T", "SH"); else if (b === "JH") out.push("D", "ZH");
+      else if (FWD[b]) out.push(FWD[b][0] + s, FWD[b][1]); else out.push(p);
+    }
+    return out;
+  }
+  // Sound classes that a listener hears as the same once flipped.
+  const VC = { AA: "A", AO: "A", AE: "AE", AH: "@", IH: "I", EH: "E", IY: "IY", UH: "UW", UW: "UW", OH: "O", ER: "ER" };
+  function canon(p) {
+    const b = base(p);
+    if (!isV(p)) return b === "DH" ? "TH" : b;
+    if (b === "IH" && /0/.test(p)) return "@";
+    return VC[b] || b;
+  }
+  const RARITY = r => r < 1500 ? 0 : r < 5000 ? 0.3 : r < 10000 ? 0.7 : 1.2;
+  // Two-letter words that read as words (wordfreq also has "re", "uh", "ma" and the like).
+  const SHORT = new Set("a i am an as at be by do go he hi if in is it me my no of oh on or ow ox so to up us we ye".split(" "));
+  let INDEX = null;
+  // vocab: "word codes" lines (src/vocab.js), most common first.
+  function buildIndex(vocab, SYMBOLS, CHARS) {
+    const map = {}; for (let i = 0; i < CHARS.length; i++) map[CHARS[i]] = SYMBOLS[i];
+    const idx = new Map();
+    const put = (key, e) => { let l = idx.get(key); if (!l) idx.set(key, l = []); if (l.length < 4) l.push(e); };
+    vocab.split("\n").forEach((line, rank) => {
+      const sp = line.indexOf(" "); if (sp < 1) return;
+      const w = line.slice(0, sp); if (w.length <= 2 && !SHORT.has(w)) return;
+      const f = forward([...line.slice(sp + 1)].map(c => map[c]));
+      const c = f.map(canon), raw = f.map(base);
+      const add = (lo, hi, extra) => { if (hi - lo >= 1) put(c.slice(lo, hi).join(" "), { w, raw: raw.slice(lo, hi), rank, extra }); };
+      add(0, c.length, 0);
+      const n = c.length;
+      // "or" and "oh-r" sound alike in American English: "wore" can stand for "w-oh-r".
+      if (c.some((x, k) => x === "A" && raw[k] === "AO" && c[k + 1] === "R")) {
+        const c2 = c.map((x, k) => x === "A" && raw[k] === "AO" && c[k + 1] === "R" ? "O" : x);
+        put(c2.join(" "), { w, raw: raw.map((x, k) => c2[k] === "O" && x === "AO" ? "OH" : x), rank, extra: 0.2 });
+      }
+      const glideEnd = n > 1 && (c[n - 1] === "Y" || c[n - 1] === "W") && isV(f[n - 2]);
+      if (glideEnd) add(0, n - 1, 0.3);                      // "woe" for a plain "o"
+      if (c[0] === "HH") add(1, n, 0.6);                      // a leading h is only breath once flipped
+      if (["@", "I", "E"].includes(c[0]) && n > 2) add(1, n, 0.8);      // "its" for "ts": a short extra vowel
+      if (["@", "I"].includes(c[n - 1]) && n > 2) add(0, n - 1, 0.8);
+    });
+    return idx;
+  }
+  function soundAlike(text, lookup, vocabIndex, opt = {}) {
+    const WORD = opt.word ?? 1, SPELL = opt.spell ?? 3, NOISE = opt.noise || 0;
+    let seed = (opt.seed || 1) >>> 0; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const ws = words(text); if (!ws.length) return "";
+    const answer = ws.join(" ");
+    const T = ws.map(w => phonesOf(w, lookup)).reverse().flatMap(reverseWord);
+    const C = T.map(canon), R = T.map(base), n = T.length;
+    const best = Array(n + 1).fill(Infinity), back = Array(n + 1).fill(null);
+    best[0] = 0;
+    const rev = w => [...w].reverse().join("");
+    for (let i = 0; i < n; i++) {
+      if (best[i] === Infinity) continue;
+      const step = (j, cost, piece) => { if (best[i] + cost < best[j]) { best[j] = best[i] + cost; back[j] = { i, piece }; } };
+      if (C[i] === "HH") step(i + 1, 0.2, null);
+      for (let j = i + 1; j <= Math.min(n, i + 12); j++) {
+        const list = vocabIndex.get(C.slice(i, j).join(" "));
+        if (list) for (const e of list) {
+          if (ws.includes(e.w) || ws.some(a => a.length >= 4 && (a.startsWith(e.w) && e.w.length >= 4))) continue;
+          let cost = WORD + RARITY(e.rank) + e.extra + (NOISE ? rnd() * NOISE : 0);
+          for (let k = 0; k < e.raw.length; k++) if (e.raw[k] !== R[i + k]) cost += 0.25;
+          const r = rev(e.w);
+          if (e.w.length >= 3 && (ws.includes(r) || ws.some(a => a.includes(r)) || answer.replace(/ /g, "").includes(r))) cost += 1.5;
+          step(j, cost, e.w);
+        }
+        // A spelled syllable when nothing else fits: exactly one vowel.
+        // It must start the way an English syllable can ("st", not "ts") and end in at most two consonants.
+        const seg = T.slice(i, j), vi = seg.findIndex(isV);
+        if (vi >= 0 && seg.filter(isV).length === 1 && seg.length <= 6 && vi <= 3 && seg.length - vi - 1 <= 3) {
+          const odd = (okOnset(seg.slice(0, vi)) ? 0 : 1.5) + (seg.length - vi - 1 > 2 ? 0.8 : 0);
+          step(j, SPELL + odd + 0.3 * seg.length, syllables(seg).map(spellSyl).join("").toLowerCase().replace(/ww/g, "w").replace(/yy/g, "y"));
+        }
+      }
+    }
+    if (best[n] === Infinity) return T.length ? syllables(T).map(spellSyl).join("-").toLowerCase() : "";
+    const out = []; for (let j = n; j > 0; j = back[j].i) if (back[j].piece) out.unshift(back[j].piece);
+    return out.join(" ");
+  }
+  function soundAlikeClue(text, lookup, vocab, SYMBOLS, CHARS, opt) {
+    if (!INDEX) INDEX = buildIndex(vocab, SYMBOLS, CHARS);
+    return soundAlike(text, lookup, INDEX, opt);
+  }
+
   // True when a word's sound comes from the spelling rules (no dictionary entry or compound split).
   const isGuess = (w, lookup) => { const g = guessPhones(w); const p = phonesOf(w, lookup); return p.join() === g.join() && !EXTRA[w] && !lookup(w); };
-  root.Gib = { clue, isGuess, words, guessPhones, spellWord, packedLookup };
+  root.Gib = { soundAlikeClue, clue, isGuess, words, guessPhones, spellWord, packedLookup };
 })(typeof globalThis !== "undefined" ? globalThis : self);
