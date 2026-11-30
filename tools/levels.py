@@ -1,24 +1,24 @@
-# Builds docs/levels.json: which words count as Easy and which as Hard, per category.
-# Normal is the whole list in words.json. Words are ranked within their category by their clarity
-# score (see clarity.py; how hard the word is to follow when played backward):
-#  - Easy: the clearest 40% of the category, at most 4 syllables.
-#  - Hard: the least clear 40% of the category (diphthongs, r sounds, clusters, longer phrases).
-# Each list keeps at least 25 words per category so small categories (Sports, Sayings) still play.
-# Words the pronunciation dictionary doesn't know stay Normal only.
-import json, os, sys
-sys.path.insert(0, os.path.dirname(__file__))
-from clarity import score
-
+# Builds docs/levels.json: which entries count as Easy and which as Hard, per category.
+# Normal is the whole list in words.json.
+# Since 2026-11-30 players read a spelled backward clue (docs/gib.js) instead of decoding audio, so
+# difficulty is about how long the clue is to untangle:
+#  - Easy: a single word of 2 or 3 syllables.
+#  - Hard: a phrase of 2 or more words with 4 or more syllables, or anything with 5 or more syllables.
+# A category with fewer than MIN_PER_CAT in a level keeps its shortest (Easy) or longest (Hard) entries.
+import json, os, re
 root = os.path.join(os.path.dirname(__file__), "..")
 words = json.load(open(os.path.join(root, "docs", "words.json")))
-SHARE, MIN_PER_CAT, EASY_MAX_SYL = 0.4, 25, 4
+MIN_PER_CAT = 20
+nwords = lambda w: len([x for x in re.split(r"[\s\-]+", w) if x])
 easy, hard = set(), set()
 for cat, levels in words.items():
-    rows = sorted((r[0], r[1], w) for lst in levels.values() for w in lst if (r := score(w)))
-    n = max(MIN_PER_CAT, round(len(rows) * SHARE))
-    easy |= {w.lower() for s, syl, w in [x for x in rows if x[1] <= EASY_MAX_SYL][:n]}
-    hard |= {w.lower() for s, syl, w in rows[-n:]}
-    print(f"{cat:12} {len(rows):4} scored  easy<= {[x for x in rows if x[1] <= EASY_MAX_SYL][:n][-1][0]}  hard>= {rows[-n:][0][0]}")
+    rows = sorted(((int(n), nwords(w), w) for n, lst in levels.items() for w in lst), key=lambda r: (r[0], r[1]))
+    e = [w for n, k, w in rows if k == 1 and n <= 3]
+    h = [w for n, k, w in rows if (k >= 2 and n >= 4) or n >= 5]
+    if len(e) < MIN_PER_CAT: e = [w for _, _, w in rows[:MIN_PER_CAT]]
+    if len(h) < MIN_PER_CAT: h = [w for _, _, w in rows[-MIN_PER_CAT:]]
+    easy |= {w.lower() for w in e}; hard |= {w.lower() for w in h}
+    print(f"{cat:12} {len(rows):4}  easy {len(e):4}  hard {len(h):4}")
 with open(os.path.join(root, "docs", "levels.json"), "w") as f:
     json.dump({"easy": sorted(easy), "hard": sorted(hard)}, f, separators=(",", ":"))
 print(len(easy), "easy,", len(hard), "hard")
