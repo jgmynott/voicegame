@@ -1,16 +1,19 @@
 # BackSlang
 
 A 2v2 party game, played on everyone's own phone or by passing one phone around. Every word comes with a
-spelled clue: the word's sound reversed and written out ("pizza" becomes "uh-STEEP", capitals mark the
-stressed syllable). The Speaker reads the clue out loud and records it. The Guesser sees the same clue and
-works out the word, with the Speaker's recording, flipped forward, as extra help.
+clue: everyday words that, read out loud and played backward, sound like the answer ("pot roast" said in
+reverse is "its war tahp"). The Speaker reads the clue smoothly and records it. The Guesser sees the same
+clue and works out the word, with the Speaker's recording, flipped forward, as extra help.
 
 No build step. Hosted on Cloudflare Workers: static files from `docs/`, plus `src/worker.js`, a small game server (one Durable Object per room code) for online play. See `wrangler.jsonc`. Run locally with `npx wrangler dev`. Installable to a phone home screen (PWA).
 
 - `docs/index.html`: the whole game client (HTML, CSS, JS)
 - `docs/gib.js`: the clue maker. Reverses a phrase's pronunciation (CMU dictionary phonemes) sound by sound and
-  spells it back out in syllables. Shared by the page, the Worker and the build tools.
-- `docs/clues.json`: the clue for every word in `words.json` (built by `node tools/clues.mjs`)
+  covers the reversed sounds with common words that sound the same (`src/vocab.js`, from `tools/vocab.py`).
+  Shared by the page, the Worker and the build tools.
+- `docs/clues.json`: the clue for every word in `words.json`. `node tools/clues.mjs` makes candidates, then
+  `python3 tools/pickclues.py` reads each with eSpeak NG (`tools/espeak.py`), flips the sounds, and keeps the one
+  closest to the answer (`tools/flipscore.py`), avoiding clues whose letters read backward spell the answer.
 - `src/lexicon.js`: the CMU Pronouncing Dictionary packed small (built by `python3 tools/lexicon.py`), so the
   Worker can spell clues for words players type in (`/api/clue?t=...`)
 - `src/worker.js`: room server for online play
@@ -39,7 +42,8 @@ written). Every category has Easy, Normal and Hard. Normal is the whole list. `t
 of 5 or more. Points mode bets 2 to 7 syllables.
 
 Rebuild order after changing a list: `python3 tools/build.py docs/words.json`, `python3 tools/levels.py`,
-`node tools/clues.mjs`, `python3 tools/daily.py` (pip install the wheels in the repo root and geonamescache first).
+`node tools/clues.mjs`, `python3 tools/pickclues.py`, `python3 tools/daily.py` (pip install the wheels in the repo
+root, geonamescache, wordfreq and espeakng-loader first).
 
 Players get 5 guesses, a new hint after each miss, a "say it back and flip" helper, stats,
 a streak and a share button.

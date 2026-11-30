@@ -4,10 +4,22 @@ import { DurableObject } from "cloudflare:workers";
 import DAILY from "./daily-words.js";
 import "../docs/gib.js";
 import { LEX, SYMBOLS, CHARS } from "./lexicon.js";
+import { VOCAB } from "./vocab.js";
 
 // Spelled backward clues (docs/gib.js) with the full CMU pronunciation dictionary (src/lexicon.js).
 const lookup = globalThis.Gib.packedLookup(LEX, SYMBOLS, CHARS);
-const clueFor = w => globalThis.Gib.clue(w, lookup);
+// List words use the clue picked at build time (docs/clues.json, checked by speech synthesis); anything
+// else, like a word the other team types in, is built here from everyday words.
+let CLUES = null;
+async function loadClues(env) {
+  if (CLUES) return CLUES;
+  try { const r = await env.ASSETS.fetch(new Request("https://assets.local/clues.json")); CLUES = r.ok ? await r.json() : {}; } catch (e) { CLUES = {}; }
+  return CLUES;
+}
+async function clueFor(env, w) {
+  const c = (await loadClues(env))[String(w).toLowerCase()];
+  return c || globalThis.Gib.soundAlikeClue(w, lookup, VOCAB, SYMBOLS, CHARS);
+}
 
 const PTS_PER_SYL = 10;
 const pointsFor = s => s * PTS_PER_SYL;
@@ -37,7 +49,7 @@ export default {
     if (url.pathname === "/api/clue" && req.method === "GET") {
       const t = (url.searchParams.get("t") || "").trim().slice(0, 80);
       if (!t) return json({ clue: "" }, { status: 400 });
-      return json({ clue: clueFor(t) }, { headers: { "cache-control": "public, max-age=86400" } });
+      return json({ clue: await clueFor(env, t) }, { headers: { "cache-control": "public, max-age=86400" } });
     }
     if (url.pathname.startsWith("/api/")) return new Response("Not found", { status: 404 });
     return env.ASSETS.fetch(req);
@@ -154,7 +166,7 @@ async function ttsAudio(env, text, cacheUrl) {
 async function daily(req, env, url) {
   const t = dailyToday();
   if (url.pathname === "/api/daily" && req.method === "GET")
-    return json({ n: t.n, date: t.date, cat: t.cat, maxGuesses: DAILY_GUESSES, clue: clueFor(t.word) });
+    return json({ n: t.n, date: t.date, cat: t.cat, maxGuesses: DAILY_GUESSES, clue: await clueFor(env, t.word) });
   if (url.pathname === "/api/daily/audio" && req.method === "GET") {
     const r = await dailyAudio(env, t, url.origin);
     if (!r.ok) return r;
@@ -272,7 +284,7 @@ export class Room extends DurableObject {
     let pool = list.filter(([w]) => !used.has(w)); if (!pool.length) pool = list;
     const [w, n] = pool[Math.floor(Math.random() * pool.length)];
     this.s.used.push(w); if (this.s.used.length > 3000) this.s.used.splice(0, 1000);
-    return { word: w, syl: n, clue: clueFor(w) };
+    return { word: w, syl: n, clue: await clueFor(this.env, w) };
   }
 
   async save() { await this.ctx.storage.put("s", this.s); this.broadcast(); }
@@ -386,7 +398,7 @@ export class Room extends DurableObject {
         case "pick": {
           if (s.phase !== "pick" || this.teamOf(pid) === t.team) return;
           if (m.random) { Object.assign(t, await this.draw(t.cat, pts ? t.level : null), { drawn: true }); }
-          else { const w = clean(m.word, 60); if (!w) return; t.word = w; t.clue = clueFor(w); t.drawn = false; }
+          else { const w = clean(m.word, 60); if (!w) return; t.word = w; t.clue = await clueFor(this.env, w); t.drawn = false; }
           t.pickedBy = pid; s.phase = "speak"; break;
         }
         case "shuffle": {
