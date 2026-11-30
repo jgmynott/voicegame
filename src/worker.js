@@ -184,7 +184,7 @@ function freshState(code) {
   return {
     code, hostId: null, players: {}, order: [],
     settings: { mode: "points", source: "opponent", category: "Places", difficulty: "normal", guesserPlays: 2, speakerPlays: 2, rounds: 4, timer: 0 },
-    teamNames: ["Red", "Blue"], scores: [0, 0], turns: [0, 0],
+    teamNames: ["Orange", "Ink"], scores: [0, 0], turns: [0, 0],
     phase: "lobby", round: 1, turnTeam: 0, turn: null, history: [], used: [], clipVer: 0
   };
 }
@@ -272,7 +272,7 @@ export class Room extends DurableObject {
   // Each phone gets its own view: the word stays hidden from the guessing side until the reveal.
   viewFor(pid, connected = this.connectedIds()) {
     const s = this.s, t = s.turn;
-    const v = { ...s, used: undefined, me: pid, connected };
+    const v = { ...s, used: undefined, kicked: undefined, me: pid, connected };
     if (t) {
       const knows = s.phase === "reveal" || s.phase === "final" || pid === t.speakerId || this.teamOf(pid) !== t.team;
       v.turn = { ...t, word: knows ? t.word : null };
@@ -296,8 +296,16 @@ export class Room extends DurableObject {
   sendErr(ws, msg) { try { ws.send(JSON.stringify({ type: "error", message: msg })); } catch (e) {} }
 
   // Finish the close handshake so the phone's socket closes now (and it can reconnect) instead of hanging.
-  async webSocketClose(ws) { try { ws.close(1000, "bye"); } catch (e) {} this.broadcast(); }
-  async webSocketError(ws) { this.broadcast(); }
+  async webSocketClose(ws) { try { ws.close(1000, "bye"); } catch (e) {} await this.handOff(ws); this.broadcast(); }
+  async webSocketError(ws) { await this.handOff(ws); this.broadcast(); }
+  // When the host's last phone disconnects, the crown passes to the next connected player so the room can go on.
+  async handOff(gone) {
+    const s = this.s; if (!s || !s.hostId) return;
+    const live = new Set(this.ctx.getWebSockets().filter(w => w !== gone && w.readyState !== 2 && w.readyState !== 3).map(w => w.deserializeAttachment()?.pid).filter(Boolean));
+    if (live.has(s.hostId)) return;
+    const next = s.order.find(id => s.players[id] && live.has(id));
+    if (next) { s.hostId = next; await this.ctx.storage.put("s", s); }
+  }
 
   async webSocketMessage(ws, raw) {
     let m; try { m = JSON.parse(raw); } catch (e) { return; }
@@ -307,6 +315,7 @@ export class Room extends DurableObject {
     try {
       switch (m.type) {
         case "hello": {
+          if (!me && s.kicked && s.kicked.includes(pid)) { this.sendErr(ws, "The host removed you from this room."); return; }
           if (!me) {
             if (s.phase !== "lobby") {
               // late joiner goes to the smaller team
@@ -335,10 +344,27 @@ export class Room extends DurableObject {
           if ([0, 30, 60].includes(x.timer)) st.timer = x.timer;
           break;
         }
-        case "kick": if (isHost && s.phase === "lobby" && m.pid !== pid) { delete s.players[m.pid]; s.order = s.order.filter(i => i !== m.pid); } break;
+        case "kick": {
+          if (!isHost || s.phase !== "lobby" || m.pid === pid || !s.players[m.pid]) return;
+          delete s.players[m.pid]; s.order = s.order.filter(i => i !== m.pid);
+          (s.kicked ||= []).push(m.pid); if (s.kicked.length > 50) s.kicked.shift();
+          // Close the removed player's sockets so their phone goes back to the join screen.
+          for (const w of this.ctx.getWebSockets()) if (w.deserializeAttachment()?.pid === m.pid) { try { w.send(JSON.stringify({ type: "kicked" })); w.close(4001, "removed"); } catch (e) {} }
+          break;
+        }
+        case "skipTurn": {
+          // Host only: a stuck turn (someone's phone dropped) moves on with the next teammate, no score.
+          if (!isHost || !["bet", "pick", "speak", "guess"].includes(s.phase) || !t) return;
+          s.turns[t.team]++; await this.newTurn(); break;
+        }
+        case "tiebreak": {
+          if (!isHost || s.phase !== "final" || !pts || s.scores[0] !== s.scores[1] || !s.history.length) return;
+          s.settings.baseRounds ??= s.settings.rounds; s.settings.rounds = s.round; await this.newTurn(); break;
+        }
         case "start": {
           if (!isHost || !["lobby", "final"].includes(s.phase)) return;
           if (this.members(0).length < 2 || this.members(1).length < 2) return this.sendErr(ws, "Each team needs at least 2 players.");
+          if (s.settings.baseRounds) { s.settings.rounds = s.settings.baseRounds; delete s.settings.baseRounds; }
           s.scores = [0, 0]; s.turns = [0, 0]; s.round = 1; s.turnTeam = 0; s.history = [];
           await this.newTurn(); break;
         }
@@ -391,7 +417,7 @@ export class Room extends DurableObject {
           await this.newTurn(); break;
         }
         case "end": if (s.phase === "reveal" || s.phase === "guess") s.phase = "final"; break;
-        case "lobby": if (isHost) { s.phase = "lobby"; s.turn = null; } break;
+        case "lobby": if (isHost) { s.phase = "lobby"; s.turn = null; if (s.settings.baseRounds) { s.settings.rounds = s.settings.baseRounds; delete s.settings.baseRounds; } } break;
         default: return;
       }
     } catch (e) { return this.sendErr(ws, "Something went wrong: " + e.message); }
