@@ -290,8 +290,8 @@ const CFG = Object.assign({fx:0.8, voice:1, haptics:true, theme:"auto", motion:"
 try{ if(!localStorage.getItem("bs-settings")){ const old=JSON.parse(localStorage.getItem("rvg-setup")||"null"); if(old && old.muted) CFG.fx=0; } }catch(e){}
 function saveCfg(){ try{ localStorage.setItem("bs-settings",JSON.stringify(CFG)); }catch(e){} }
 // Clue style. Spelled: read the word's backward spelling out loud. Classic: hear the word played backward
-// and copy it, the way the game first worked. One choice covers Daily, Free play and games on one phone;
-// online rooms use the host's pick.
+// and copy it, the way the game first worked. One choice covers Free play and games on one phone; online rooms use the
+// host's pick. Daily always uses the spelled clue so everyone plays the same puzzle.
 const HINTS=[["spelled","🔤 Spelled"],["classic","🎧 Classic"]];
 const classicOn = () => CFG.hint==="classic";
 const hintNote = c => c ? "Classic: hear the word played backward, then copy it." : "Spelled: read the word's backward spelling out loud.";
@@ -701,7 +701,6 @@ function helpHTML(){
       <li>The clue is a string of words that sounds like the answer said in reverse: "a steep" flipped is pizza.</li><li>Read it smoothly, like one long word with no pauses. Pauses get flipped too.</li>
       <li>Tap Read it out loud, read the clue, then Flip mine to hear your recording forward.</li>
       <li>Still stuck? Open "Hear it said backward" to hear a voice say the word in reverse.</li>
-      <li>Prefer listening? Switch the clue to Classic to hear the word played backward instead of reading it.</li>
       <li>You get 5 guesses. After each miss you get a hint: syllables, then the number of words, then first letters, then more letters.</li>
       <li>Each wrong guess gets a tag for how close your spelling was: Not close, Getting warmer, Close or Very close.</li>
       <li>For answers with more than one word, each word you typed is colored: green is a right word in the right place, yellow a right word in the wrong place, peach nearly a right word.</li></ul>`;
@@ -759,7 +758,7 @@ function settingsHTML(){
     ${swHTML("sHap",CFG.haptics,"Vibration")}
     <span class="lbl">Listening speed</span><p class="dim small">Where the speed starts in Daily and Free play.</p>
     ${seg("sSpeed",SPEEDS,D.speed)}
-    <span class="lbl">Clue</span><p class="dim small">Spelled shows the word written backward to read out loud. Classic plays the word backward for you to listen to and copy.</p>
+    <span class="lbl">Clue</span><p class="dim small">Spelled shows the word written backward to read out loud. Classic plays the word backward for you to listen to and copy. Daily always uses the spelling.</p>
     ${seg("sHint",HINTS,classicOn()?"classic":"spelled")}
     <span class="lbl">Look</span>${seg("sTheme",[["auto","Match phone"],["light","Light"],["dark","Dark"]],CFG.theme)}
     ${swHTML("sText",CFG.text==="lg","Larger text")}
@@ -1357,22 +1356,13 @@ VIEWS.daily = function(){
         $("home").onclick=()=>go("title");
       } };
   }
-  const L=D.local, mine=L.mine, cl=classicOn() && D.rev;
-  const top = cl ? `${st.guesses.length?"":`<p class="howto">Today's word, played backward. Guess it in ${max} tries. Each miss shows how close you were and gives you a hint.</p>`}
-    <div class="lrow"><button class="play sm" id="pl" aria-label="Play backward">${ICON.rew}</button><p class="dim">Listen as much as you want.</p></div>
-    ${speedSeg()}
-    <div class="row" style="gap:10px"><button class="btn ghost" id="rec">${activeRec?"■ Stop":"🎙 Say it back"}</button><button class="btn ghost" id="flip" ${mine?"":"disabled"}>🔄 Flip mine</button></div>
-    <p class="dim" style="margin:0">Stuck? Copy the backward sound, then flip your copy to hear the real word.</p>
-    <details class="xtra"><summary>Still stuck? See it spelled</summary>${clueHTML(D.info.clue)}</details>`
-    : `${st.guesses.length?"":`<p class="howto">The clue sounds like today's word said in reverse. Guess it in ${max} tries. Each miss shows how close you were and gives you a hint.</p>`}
-    ${classicOn()?`<p class="dim" style="margin:0">The backward audio didn't load, so here is the spelled clue.</p>`:""}
+  const L=D.local, mine=L.mine;
+  return { cls:"center", html:`<span class="kicker">Daily BackSlang #${D.info.n} · ${esc(D.info.cat)}</span>
+    ${st.guesses.length?"":`<p class="howto">The clue sounds like today's word said in reverse. Guess it in ${max} tries. Each miss shows how close you were and gives you a hint.</p>`}
     ${clueHTML(D.info.clue,true)}
     <div class="row" style="gap:10px"><button class="btn ghost" id="rec">${activeRec?"■ Stop":"🎙 Read it out loud"}</button><button class="btn ghost" id="flip" ${mine?"":"disabled"}>🔄 Flip mine</button></div>
     <p class="dim" style="margin:0">Read the clue out loud smoothly, with no pauses, then flip your recording to hear the word.</p>
-    ${D.rev?`<details class="xtra"><summary>Still stuck? Hear it said backward</summary><div class="lrow"><button class="play sm" id="pl" aria-label="Play backward">${ICON.rew}</button>${speedSeg()}</div></details>`:""}`;
-  return { cls:"center", html:`<span class="kicker">Daily BackSlang #${D.info.n} · ${esc(D.info.cat)}</span>
-    ${hintSegHTML()}
-    ${top}
+    ${D.rev?`<details class="xtra"><summary>Still stuck? Hear it said backward</summary><div class="lrow"><button class="play sm" id="pl" aria-label="Play backward">${ICON.rew}</button>${speedSeg()}</div></details>`:""}
     ${rows}${legend}${hints}
     <input class="inp" id="dg" autocomplete="off" autocapitalize="off" placeholder="Your guess" value="${esc(D.draft)}">
     <button class="btn" id="go" ${D.busy?"disabled":""}>${D.busy?"CHECKING…":`GUESS · ${left} LEFT`}</button>
@@ -1380,7 +1370,7 @@ VIEWS.daily = function(){
     <button class="link" id="dGive" ${D.busy?"disabled":""}>${D.giveArmed?"Tap again to give up (counts as a loss)":"Give up and show the word"}</button>`,
     bind(){
       const p=$("pl"); if(p) p.onclick=()=>{ if(activeRec) return; D.listens++; buzz(15); p.classList.add("spin"); play(atSpeed("rev"),()=>p.classList.remove("spin")); };
-      bindSpeed(); bindHintSeg();
+      bindSpeed();
       const r=$("rec"); r.onclick=()=>recordInto("rec",r,buf=>{ L.mine=reverseBuf(buf); render(); });
       if(mine) $("flip").onclick=()=>{ if(activeRec) return; buzz(10); play(L.mine); };
       const g=$("dg"); g.oninput=()=>D.draft=g.value; g.onkeydown=e=>{ if(e.key==="Enter") $("go").click(); };
@@ -1396,7 +1386,7 @@ const SCACHE={};
 function atSpeed(which){ const base=which==="fwd"?D.fwd:D.rev; if(!base) return null; const k=which+D.speed+"|"+(D.info&&D.info.n);
   if(!SCACHE[k]) SCACHE[k]=stretchBuf(base,D.speed); return SCACHE[k]; }
 function speedSeg(){ return `<div class="seg speed" id="speed" role="radiogroup" aria-label="Playback speed">${SPEEDS.map(([v,l])=>`<button type="button" role="radio" aria-checked="${v===D.speed}" data-v="${v}">${l}</button>`).join("")}</div>`; }
-// Spelled / Classic switch on the Daily and Free play screens.
+// Spelled / Classic switch on the Free play screen.
 const hintSegHTML = () => `<div class="seg speed" id="hintSeg" role="radiogroup" aria-label="Clue style">${HINTS.map(([v,l])=>`<button type="button" role="radio" aria-checked="${(classicOn()?"classic":"spelled")===v}" data-v="${v}">${l}</button>`).join("")}</div>`;
 function bindHintSeg(){ const el=$("hintSeg"); if(!el) return; el.querySelectorAll("button").forEach(b=>b.onclick=()=>{ if(activeRec) return; SFX.tap(); stopPlay(); CFG.hint=b.dataset.v; saveCfg(); render(); }); }
 function bindSpeed(){ const el=$("speed"); if(!el) return; el.querySelectorAll("button").forEach(b=>b.onclick=()=>{ SFX.tap(); D.speed=+b.dataset.v; try{ localStorage.setItem("bw-speed2",D.speed); }catch(e){} render(); const s=atSpeed("rev"); if(s) play(s); }); }
