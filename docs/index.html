@@ -694,8 +694,8 @@ function helpHTML(){
   if(S.screen==="daily") return `<ul><li>One word a day, the same for everyone. A new one comes at midnight New York time.</li>
       <li>The clue is a string of words that sounds like the answer said in reverse: "a steep" flipped is pizza.</li><li>Read it smoothly, like one long word with no pauses. Pauses get flipped too.</li>
       <li>Tap Read it out loud, read the clue, then Flip mine to hear your recording forward.</li>
-      <li>Still stuck? Open "Hear it said backward" to hear a voice say the word in reverse.</li>
-      <li>You get 5 guesses. After each miss you get a hint: syllables, then the number of words, then first letters, then more letters.</li>
+      <li>You get 5 guesses. After each miss you get a hint: the category, then the syllables and words, then first letters, then more letters.</li>
+      <li>After 3 misses you can also hear a voice say the word in reverse.</li>
       <li>Each wrong guess gets a tag for how close your spelling was: Not close, Getting warmer, Close or Very close.</li>
       <li>For answers with more than one word, each word you typed is colored: green is a right word in the right place, yellow a right word in the wrong place, peach nearly a right word.</li></ul>`;
   if(S.screen==="stats") return `<ul><li>Every word you finish in any mode counts: Daily, Free play, games on one phone, and online games where you are the Guesser.</li>
@@ -1284,12 +1284,12 @@ VIEWS.daily = function(){
       } };
   }
   const L=D.local, mine=L.mine;
-  return { cls:"center", html:`<span class="kicker">Daily BackSlang #${D.info.n} · ${esc(D.info.cat)}</span>
-    ${st.guesses.length?"":`<p class="howto">The clue sounds like today's word said in reverse. Guess it in ${max} tries. Each miss shows how close you were and gives you a hint.</p>`}
+  return { cls:"center", html:`<span class="kicker">Daily BackSlang #${D.info.n}</span>
+    ${st.guesses.length?"":`<p class="howto">The clue sounds like today's word said in reverse. Guess it in ${max} tries. Each miss shows how close you were and gives you a hint, starting with the category.</p>`}
     ${clueHTML(D.info.clue,true)}
     <div class="row" style="gap:10px"><button class="btn ghost" id="rec">${activeRec?"■ Stop":"🎙 Read it out loud"}</button><button class="btn ghost" id="flip" ${mine?"":"disabled"}>🔄 Flip mine</button></div>
     <p class="dim" style="margin:0">Read the clue out loud smoothly, with no pauses, then flip your recording to hear the word.</p>
-    ${D.rev?`<details class="xtra"><summary>Still stuck? Hear it said backward</summary><div class="lrow"><button class="play sm" id="pl" aria-label="Play backward">${ICON.rew}</button>${speedSeg()}</div></details>`:""}
+    ${D.rev && st.misses>=3?`<details class="xtra"><summary>Still stuck? Hear it said backward</summary><div class="lrow"><button class="play sm" id="pl" aria-label="Play backward">${ICON.rew}</button>${speedSeg()}</div></details>`:""}
     ${rows}${legend}${hints}
     <input class="inp" id="dg" autocomplete="off" autocapitalize="off" placeholder="Your guess" value="${esc(D.draft)}">
     <button class="btn" id="go" ${D.busy?"disabled":""}>${D.busy?"CHECKING…":`GUESS · ${left} LEFT`}</button>

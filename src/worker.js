@@ -63,15 +63,17 @@ function dailyToday() {
   const date = new Intl.DateTimeFormat("en-CA", { timeZone: DAILY_TZ }).format(new Date());
   const [y, mo, d] = date.split("-").map(Number);
   const n = Math.round((Date.UTC(y, mo - 1, d) - DAILY_START) / 864e5) + 1;
-  const [word, cat, syl] = DAILY[((n - 1) % DAILY.length + DAILY.length) % DAILY.length];
-  return { n, date, word, cat, syl };
+  const [word, cat, syl, clue] = DAILY[((n - 1) % DAILY.length + DAILY.length) % DAILY.length];
+  return { n, date, word, cat, syl, clue };
 }
 const shape = w => w.split(" ").map(x => x.replace(/[a-z0-9]/gi, "_")).join("  ");
+// Hints come one per miss. The category is held back until the first miss, so the first guess rests
+// on the clue alone.
 function dailyHints(t, misses) {
   const words = t.word.split(" ");
   const all = [
-    `${t.syl} syllable${t.syl > 1 ? "s" : ""} long`,
-    `${words.length} word${words.length > 1 ? "s" : ""}: ${shape(t.word)}`,
+    `Category: ${t.cat}`,
+    `${t.syl} syllable${t.syl > 1 ? "s" : ""}, ${words.length} word${words.length > 1 ? "s" : ""}: ${shape(t.word)}`,
     `Starts with ${words.map(x => x[0].toUpperCase()).join(" ")}`,
     `Looks like ${words.map(x => x.length > 1 ? x[0].toUpperCase() + x.slice(1, -1).replace(/[a-z0-9]/gi, "_") + x.slice(-1) : x.toUpperCase()).join(" ")}`,
   ];
@@ -166,7 +168,7 @@ async function ttsAudio(env, text, cacheUrl) {
 async function daily(req, env, url) {
   const t = dailyToday();
   if (url.pathname === "/api/daily" && req.method === "GET")
-    return json({ n: t.n, date: t.date, cat: t.cat, maxGuesses: DAILY_GUESSES, clue: await clueFor(env, t.word) });
+    return json({ n: t.n, date: t.date, cat: t.cat, maxGuesses: DAILY_GUESSES, clue: t.clue || await clueFor(env, t.word) });
   if (url.pathname === "/api/daily/audio" && req.method === "GET") {
     const r = await dailyAudio(env, t, url.origin);
     if (!r.ok) return r;

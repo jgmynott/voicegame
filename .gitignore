@@ -2,3 +2,4 @@
 node_modules/
 __pycache__/
 tools/clue-candidates.json
+tools/daily-candidates.json
