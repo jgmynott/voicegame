@@ -206,7 +206,7 @@ const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u001f]/g, "").trim()
 function freshState(code) {
   return {
     code, hostId: null, players: {}, order: [],
-    settings: { mode: "points", source: "opponent", category: "Places", difficulty: "normal", guesserPlays: 2, speakerPlays: 2, rounds: 4, timer: 0 },
+    settings: { mode: "points", source: "opponent", category: "Places", difficulty: "normal", hint: "spelled", guesserPlays: 2, speakerPlays: 2, rounds: 4, timer: 0 },
     teamNames: ["Orange", "Ink"], scores: [0, 0], turns: [0, 0],
     phase: "lobby", round: 1, turnTeam: 0, turn: null, history: [], used: [], clipVer: 0
   };
@@ -362,6 +362,7 @@ export class Room extends DurableObject {
           if (["opponent", "random"].includes(x.source)) st.source = x.source;
           if (typeof x.category === "string") st.category = clean(x.category, 20);
           if (["easy", "normal", "hard"].includes(x.difficulty)) st.difficulty = x.difficulty;
+          if (["spelled", "classic"].includes(x.hint)) st.hint = x.hint;
           if ([0, 1, 2, 3].includes(x.guesserPlays)) st.guesserPlays = x.guesserPlays;
           if ([2, 4, 6, 8].includes(x.rounds)) st.rounds = x.rounds;
           if ([0, 30, 60].includes(x.timer)) st.timer = x.timer;
@@ -402,13 +403,13 @@ export class Room extends DurableObject {
           t.pickedBy = pid; s.phase = "speak"; break;
         }
         case "shuffle": {
-          if (s.phase !== "speak" || pid !== t.speakerId || !t.drawn || t.clips.copy) return;
+          if (s.phase !== "speak" || pid !== t.speakerId || !t.drawn || t.clips.copy || t.clips.orig) return;
           Object.assign(t, await this.draw(t.cat, pts ? t.level : null)); break;
         }
         case "speakerListen": if (s.phase === "speak" && pid === t.speakerId && t.sPlays > 0) t.sPlays--; break;
         case "redoOrig": if (s.phase === "speak" && pid === t.speakerId) { t.clips = { orig: false, copy: false }; t.sPlays = s.settings.speakerPlays; } break;
         case "send": {
-          if (s.phase !== "speak" || pid !== t.speakerId || !t.clips.copy) return;
+          if (s.phase !== "speak" || pid !== t.speakerId || !t.clips.copy || (s.settings.hint === "classic" && !t.clips.orig)) return;
           s.phase = "guess"; break;
         }
         case "listen": {

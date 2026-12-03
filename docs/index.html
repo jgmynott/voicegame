@@ -285,10 +285,16 @@ details.xtra .lrow{flex-wrap:wrap;margin-top:6px}
 <script>
 // ---------- Player settings: saved on this phone only ----------
 let fxGain=null, voiceGain=null;
-const CFG = Object.assign({fx:0.8, voice:1, haptics:true, theme:"auto", motion:"auto", text:"md"},
+const CFG = Object.assign({fx:0.8, voice:1, haptics:true, theme:"auto", motion:"auto", text:"md", hint:"spelled"},
   (()=>{ try{ return JSON.parse(localStorage.getItem("bs-settings")||"{}")||{}; }catch(e){ return {}; } })());
 try{ if(!localStorage.getItem("bs-settings")){ const old=JSON.parse(localStorage.getItem("rvg-setup")||"null"); if(old && old.muted) CFG.fx=0; } }catch(e){}
 function saveCfg(){ try{ localStorage.setItem("bs-settings",JSON.stringify(CFG)); }catch(e){} }
+// Clue style. Spelled: read the word's backward spelling out loud. Classic: hear the word played backward
+// and copy it, the way the game first worked. One choice covers Daily, Free play and games on one phone;
+// online rooms use the host's pick.
+const HINTS=[["spelled","🔤 Spelled"],["classic","🎧 Classic"]];
+const classicOn = () => CFG.hint==="classic";
+const hintNote = c => c ? "Classic: hear the word played backward, then copy it." : "Spelled: read the word's backward spelling out loud.";
 const darkMQ = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : {matches:false};
 const motionMQ = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : {matches:false};
 function applyCfg(){
@@ -695,6 +701,7 @@ function helpHTML(){
       <li>The clue is a string of words that sounds like the answer said in reverse: "a steep" flipped is pizza.</li><li>Read it smoothly, like one long word with no pauses. Pauses get flipped too.</li>
       <li>Tap Read it out loud, read the clue, then Flip mine to hear your recording forward.</li>
       <li>Still stuck? Open "Hear it said backward" to hear a voice say the word in reverse.</li>
+      <li>Prefer listening? Switch the clue to Classic to hear the word played backward instead of reading it.</li>
       <li>You get 5 guesses. After each miss you get a hint: syllables, then the number of words, then first letters, then more letters.</li>
       <li>Each wrong guess gets a tag for how close your spelling was: Not close, Getting warmer, Close or Very close.</li>
       <li>For answers with more than one word, each word you typed is colored: green is a right word in the right place, yellow a right word in the wrong place, peach nearly a right word.</li></ul>`;
@@ -702,12 +709,15 @@ function helpHTML(){
       <li>Accuracy is words guessed out of words played. Skipped or revealed words count as misses.</li>
       <li>Your stats are saved on this phone and backed up under your stats code. Enter the code on another phone to combine them.</li></ul>`;
   if(S.screen==="solo") return `<ul><li>A random word or phrase. The clue sounds like it said in reverse. Read it smoothly, with no pauses.</li>
-      <li>Read it out loud and flip your recording to hear it forward.</li><li>Guess as many times as you like. Hints and Reveal are there if you're stuck.</li></ul>`;
+      <li>Read it out loud and flip your recording to hear it forward.</li><li>Switch the clue to Classic to hear the word played backward instead.</li><li>Guess as many times as you like. Hints and Reveal are there if you're stuck.</li></ul>`;
   return `<ul>
       <li>2 teams of 2 to 4 players. Teams take turns, and teammates rotate between Speaker and Guesser.</li>
       <li>The other team picks a word in the category (or the app draws one).</li>
-      <li>The game turns the word into a clue that sounds like it said in reverse (pizza becomes "a steep"). The Speaker reads that clue out loud, smoothly, and records it.</li>
+      ${(S.screen==="online"?oclassic():S.screen!=="setup"&&S.turn&&S.turn.classic!=null?S.turn.classic:classicOn())?`<li>Classic clue: the Speaker says the word, hears it played backward, and records a copy of the backward sound.</li>
+      <li>The Guesser hears that copy flipped forward and works out the word.</li>`
+      :`<li>The game turns the word into a clue that sounds like it said in reverse (pizza becomes "a steep"). The Speaker reads that clue out loud, smoothly, and records it.</li>
       <li>The Guesser sees the same clue and works out the word. The Speaker's recording, flipped forward, is there as extra help.</li>
+      <li>Prefer listening? Pick the Classic clue in setup to play with backward audio instead.</li>`}
       <li>Points mode: bet 2 to 7 syllables. Win ${PTS_PER_SYL} points per syllable, miss and lose half.</li>
     </ul>
     <ul><li>Guesser can play the recording ${S.guesserPlays||"unlimited"} time${S.guesserPlays===1?"":"s"}${S.timer?` and has ${S.timer} seconds to answer`:""}.</li><li>One typed guess. Close spellings count, and you can overrule the call.</li></ul>`;
@@ -749,6 +759,8 @@ function settingsHTML(){
     ${swHTML("sHap",CFG.haptics,"Vibration")}
     <span class="lbl">Listening speed</span><p class="dim small">Where the speed starts in Daily and Free play.</p>
     ${seg("sSpeed",SPEEDS,D.speed)}
+    <span class="lbl">Clue</span><p class="dim small">Spelled shows the word written backward to read out loud. Classic plays the word backward for you to listen to and copy.</p>
+    ${seg("sHint",HINTS,classicOn()?"classic":"spelled")}
     <span class="lbl">Look</span>${seg("sTheme",[["auto","Match phone"],["light","Light"],["dark","Dark"]],CFG.theme)}
     ${swHTML("sText",CFG.text==="lg","Larger text")}
     ${swHTML("sMotion",reducedMotion(),"Reduce motion")}
@@ -769,7 +781,7 @@ function aboutHTML(){
     <p class="dim">${esc(location.host||"BackSlang")} · version 2026.11.25</p></div>`;
 }
 const TOUR=[
-  ["🔤","Read the clue","Every word comes as a clue that sounds like it said in reverse. \"a steep\" flipped is pizza. Read it smoothly, with no pauses."],
+  ["🔤","Read the clue","Every word comes as a clue that sounds like it said in reverse. \"a steep\" flipped is pizza. Read it smoothly, with no pauses. Prefer listening? Pick Classic to hear the word played backward instead."],
   ["🗣️","Say it","The Speaker reads the clue out loud and records it. The game flips the recording forward."],
   ["🤔","Guess it","The Guesser sees the same clue and works out the word, with the flipped recording as extra help. In Points mode you bet on longer words for more points."],
   ["🎯","Ways to play","Daily: one word a day, the same for everyone. Free play: practice on your own. Team game: two teams, on one phone or everyone's own phone."]];
@@ -799,7 +811,7 @@ function closeMenu(quiet){
   if(S.menu && OVP==="tour") try{ localStorage.setItem("bs-toured","1"); }catch(e){}
   S.menu=false; const o=$("ov"); if(o) o.remove();
   // A changed listening speed shows on the Daily and Free play screens once the menu closes.
-  if(!quiet && cfgDirty && ["daily","solo"].includes(S.screen) && !activeRec){ cfgDirty=false; KEEP_AUDIO=true; render(); KEEP_AUDIO=false; }
+  if(!quiet && cfgDirty && ["daily","solo","setup"].includes(S.screen) && !activeRec){ cfgDirty=false; KEEP_AUDIO=true; render(); KEEP_AUDIO=false; }
   cfgDirty=false;
 }
 function refreshMenu(){ const o=$("ov"); if(!o) return; const f=document.activeElement&&document.activeElement.id; o.outerHTML=menuHTML(); bindMenu(); const el=f&&$(f); if(el) el.focus({preventScroll:true}); }
@@ -825,6 +837,7 @@ function bindMenu(){
   sw("sMotion",v=>{ CFG.motion=v?"reduce":"full"; });
   const ovSeg=(id,fn)=>{ const el=$(id); if(el) el.querySelectorAll("button").forEach(b=>b.onclick=()=>{ SFX.tap(); fn(b.dataset.v); applyCfg(); saveCfg(); refreshMenu(); }); };
   ovSeg("sTheme",v=>{ CFG.theme=v; });
+  ovSeg("sHint",v=>{ CFG.hint=v; cfgDirty=true; });
   ovSeg("sSpeed",v=>{ D.speed=+v; cfgDirty=true; try{ localStorage.setItem("bw-speed2",D.speed); }catch(e){} });
   if($("sInstall")) $("sInstall").onclick=doInstall;
   // tutorial
@@ -887,7 +900,7 @@ function countUp(el,from,to){ if(!el) return; const t0=performance.now(), d=700;
 function newTurn(){
   const cat = S.category==="Mixed" ? CATS[Math.floor(Math.random()*CATS.length)] : S.category;
   S.turn={cat,level:null,word:null,fellBack:false,orig:null,origRev:null,sPlays:S.speakerPlays,copy:null,copyFlip:null,
-          gPlays:S.guesserPlays||Infinity,guess:"",correct:null,team:S.turnTeam,entry:""};
+          gPlays:S.guesserPlays||Infinity,guess:"",correct:null,team:S.turnTeam,entry:"",classic:classicOn()};
   S.micError="";
 }
 function afterBet(){
@@ -929,6 +942,7 @@ const VIEWS = {
         <span class="lbl">Who picks the word</span>${seg("source",[["opponent","Other team"],["random","Random"]],S.source)}
         <span class="lbl">Category</span>${CATS.length?seg("cat",[...CATS.map(c=>[c,c]),["Mixed","Mixed"]],S.category):`<div class="dots" style="color:var(--a);justify-content:flex-start"><i></i><i></i><i></i></div>`}
         <span class="lbl">Difficulty</span>${seg("diff",DIFFS,okDiff(S.diff))}
+        <span class="lbl">Clue</span>${seg("hint",HINTS,classicOn()?"classic":"spelled")}<p class="dim small" style="margin:2px 0 0">${hintNote(classicOn())}</p>
         <span class="lbl">Guesser can replay the recording</span>${seg("gp",[[1,"1×"],[2,"2×"],[0,"∞"]],S.guesserPlays)}
         <span class="lbl">Guess timer</span>${seg("timer",[[0,"Off"],[30,"30 sec"],[60,"60 sec"]],S.timer)}
         ${pts()?`<span class="lbl">Rounds</span>${seg("rounds",[[2,"2"],[4,"4"],[6,"6"],[8,"8"]],S.rounds)}`:""}
@@ -938,6 +952,7 @@ const VIEWS = {
       bind(){
         const keep=keepSetup;
         bindSeg("mode",v=>{keep();S.mode=v;}); bindSeg("source",v=>{keep();S.source=v;}); if($("cat")) bindSeg("cat",v=>{keep();S.category=v;}); bindSeg("diff",v=>{keep();S.diff=v;});
+        bindSeg("hint",v=>{keep();CFG.hint=v;saveCfg();});
         bindSeg("gp",v=>{keep();S.guesserPlays=+v;}); if($("rounds")) bindSeg("rounds",v=>{keep();S.rounds=+v;});
         bindSeg("timer",v=>{keep();S.timer=+v;});
         document.querySelectorAll(".swatch").forEach(b=>b.onclick=()=>{ keep(); const t=S.teams[+b.dataset.t], was=colorOf(t.color)[1];
@@ -994,7 +1009,39 @@ const VIEWS = {
       <button class="btn" id="go">SHOW MY WORD</button>`,
       bind(){ $("go").onclick=()=>go("say","whoosh"); } };
   },
-  say(){
+  say(){ return S.turn.classic ? VIEWS.sayC() : VIEWS.sayS(); },
+  // Classic, step 1: say the word normally.
+  sayC(){
+    const t=S.turn;
+    return { cls:"center", html:`<span class="kicker">Say it normally</span>
+      <div class="word">${esc(t.word)}</div>
+      ${pts()?`<div class="sylls">${"<i></i>".repeat(t.level)}</div>`:`<span class="chip">${esc(t.cat)}</span>`}
+      ${t.fellBack?`<p class="dim">No ${t.level}-syllable ${esc(single(t.cat))} in the list, so this one is a bonus pick.</p>`:""}
+      ${t.drawn?`<button class="btn ghost" id="shuffle" style="width:auto;padding:10px 18px">🔀 Shuffle</button>`:""}
+      ${micHTML("Tap to record",false)}`,
+      bind(){ if(t.drawn) $("shuffle").onclick=()=>{ Object.assign(t,drawWord(t.cat,pts()?t.level:null)); SFX.whoosh(); buzz(15); render(); };
+        const m=$("mic"); m.onclick=()=>recordInto("orig",m,buf=>{ t.origRev=reverseBuf(buf); t.autoRev=false; t.copy=null; setTimeout(()=>go("listen","rewind"),250); }); } };
+  },
+  // Classic, step 2: hear it backward and record a copy of the backward sound.
+  listenC(){
+    const t=S.turn, done=!!t.copy;
+    return { cls:"center", html:`<span class="kicker">Now say it BACKWARD</span>
+      <div class="word sm">${esc(t.word)}</div>
+      <div class="lrow"><button class="play sm" id="pl" aria-label="Play backward">${ICON.rew}</button><p class="dim">Tap to hear it backward. Listen as many times as you want.</p></div>
+      ${micHTML(done?"Recorded! Tap to redo":"Tap to record your backward version",done)}
+      ${done?`<button class="btn ghost" id="mine">▶ Hear my take</button><button class="btn team" id="send">SEND TO ${esc(guesser().toUpperCase())}</button>`:""}
+      <button class="link" id="redo">Redo the normal recording</button>`,
+      bind(){
+        const p=$("pl"); p.onclick=()=>{ if(activeRec) return; buzz(15); p.classList.add("spin"); play(t.origRev,()=>{ const q=$("pl"); if(q) q.classList.remove("spin"); }); };
+        // Play the backward clip once by itself on arrival: it is the first thing every Speaker taps.
+        if(!t.autoRev && !done){ t.autoRev=true; setTimeout(()=>{ const q=$("pl"); if(S.screen==="listen" && S.turn===t && q && !activeRec && !playing) q.click(); },650); }
+        const m=$("mic"); m.onclick=()=>{ if(done && !activeRec){ t.copy=null; m.classList.remove("done"); } recordInto("copy",m,buf=>{ t.copyFlip=reverseBuf(buf); render(); }); };
+        if(done){ $("mine").onclick=()=>{ if(activeRec) return; buzz(10); play(t.copy); }; $("send").onclick=()=>go("handGss","slam"); }
+        $("redo").onclick=()=>go("say");
+      } };
+  },
+  // Spelled: read the backward spelling out loud, record it, send.
+  sayS(){
     const t=S.turn, done=!!t.copy;
     return { cls:"center", html:`<span class="kicker">Your word${pts()?` · ${t.level} syllables`:` · ${esc(t.cat)}`}</span>
       <div class="word sm">${esc(t.word)}</div>
@@ -1011,15 +1058,38 @@ const VIEWS = {
         if(done){ $("mine").onclick=()=>{ if(activeRec) return; buzz(10); play(t.copyFlip); }; $("send").onclick=()=>go("handGss","slam"); }
       } };
   },
-  listen(){ return VIEWS.say(); },
-  mimic(){ return VIEWS.say(); },
+  listen(){ return S.turn.classic ? VIEWS.listenC() : VIEWS.sayS(); },
+  mimic(){ return VIEWS.listen(); },
   handGss(){
     return { cls:"center", html:`<div class="splash"><span class="kicker" style="color:#fff">Phone to</span><div class="av" style="width:90px;height:90px;font-size:2.6rem">${esc(guesser().slice(0,1).toUpperCase())}</div>
       <h1 class="huge">${esc(guesser())}</h1><p>${esc(t_hint())}</p></div>
       <button class="btn" id="go">I'M READY</button>`,
       bind(){ $("go").onclick=()=>go("hear","whoosh"); } };
   },
+  // Classic: the Guesser only hears the Speaker's backward copy, flipped forward.
+  hearC(){
+    const t=S.turn, lim=S.guesserPlays, left=t.gPlays, heard=t.heard;
+    return { cls:"center", html:`<span class="kicker">${esc(t.cat)}${pts()?` · ${t.level} syllables`:""}</span><h2 class="big-t">What did ${esc(speaker())} say?</h2>
+      <button class="play" id="pl" ${left?"":"disabled"} aria-label="Play clip">${ICON.play}</button>
+      ${lim?`<div class="pips">${Array.from({length:lim},(_,i)=>`<i class="${i<lim-left?"used":""}"></i>`).join("")}</div><p class="dim">${left} listen${left===1?"":"s"} left</p>`:`<p class="dim">Listen as much as you want</p>`}
+      ${S.timer?timerHTML(t.deadline,S.timer):""}
+      ${pts()?`<input class="inp" id="guess" autocomplete="off" autocapitalize="off" placeholder="Your guess" value="${esc(t.guess)}" ${heard?"":"disabled"}>
+        <button class="btn team" id="submit" ${heard?"":"disabled"}>FINAL ANSWER</button><button class="link" id="giveup" ${heard?"":"hidden"}>Give up</button>`
+      :`<button class="btn team" id="reveal" ${heard?"":"disabled"}>REVEAL IT</button>`}`,
+      bind(){
+        const p=$("pl");
+        p.onclick=()=>{ if(!t.gPlays || playing) return; if(lim) t.gPlays--; t.heard=true; buzz(15); p.classList.add("spin"); p.disabled=true;
+          // The guess timer starts once the first listen ends.
+          play(t.copyFlip,()=>{ if(S.timer && !t.deadline) runTimer(t,S.timer,()=>S.screen==="hear" && S.turn===t && !t.log,()=>{ t.timedOut=true; finish(pts()?(t.guess.trim()?judge(t.guess,t.word):false):null); }); render(); }); };
+        if(pts()){
+          const g=$("guess"); g.oninput=()=>t.guess=g.value; g.onkeydown=e=>{ if(e.key==="Enter") $("submit").click(); };
+          $("submit").onclick=()=>{ if(!t.guess.trim()){ g.focus(); return; } finish(judge(t.guess,t.word)); };
+          $("giveup").onclick=()=>{ t.guess=""; finish(false); };
+        } else $("reveal").onclick=()=>finish(null);
+      } };
+  },
   hear(){
+    if(S.turn.classic) return VIEWS.hearC();
     const t=S.turn, lim=S.guesserPlays, left=t.gPlays;
     return { cls:"center", html:`<span class="kicker">${esc(t.cat)}${pts()?` · ${t.level} syllables`:""}</span><h2 class="big-t">What's the word?</h2>
       ${clueHTML(t.clue,true)}
@@ -1051,14 +1121,18 @@ const VIEWS = {
     const hearer=t.log.guesser;
     return { cls:"center"+(pts()&&!ok?" shake":""), html:`
       ${pts()?`<div class="stamp ${ok?"good":"bad"}">${ok?"NAILED IT":t.timedOut&&!t.guess.trim()?"TIME'S UP":t.guess?"NOPE":"GAVE UP"}</div>`:""}
-      <div class="word">${esc(t.word)}</div>${clueHTML(t.clue)}
+      <div class="word">${esc(t.word)}</div>${t.classic?"":clueHTML(t.clue)}
       ${pts()?`<div class="delta ${ok?"good":"bad"}">${d>0?"+":"−"}${Math.abs(d)}</div>`
         :`<div class="row" style="width:100%"><button class="btn ghost" id="gotIt">${t.correct===true?"✅ ":""}Got it</button><button class="btn ghost" id="missed">${t.correct===false?"❌ ":""}Missed</button></div>`}
-      <div class="card" style="width:100%;box-sizing:border-box"><span class="lbl">Hear the recording</span><div class="chain">
-        <button class="btn ghost" id="c3">${esc(t.log.speaker||"Speaker")} reading the clue</button><button class="btn ghost" id="c4">Flipped${t.heard?`, what ${esc(hearer)} heard`:""}</button></div>
+      <div class="card" style="width:100%;box-sizing:border-box">${t.classic?`<span class="lbl">Hear the whole chain</span><div class="chain">
+        <button class="btn ghost" id="c1">1 · Original</button><button class="btn ghost" id="c2">2 · Backward</button>
+        <button class="btn ghost" id="c3">3 · Backward copy</button><button class="btn ghost" id="c4">4 · What ${esc(hearer)} heard</button></div>`
+        :`<span class="lbl">Hear the recording</span><div class="chain">
+        <button class="btn ghost" id="c3">${esc(t.log.speaker||"Speaker")} reading the clue</button><button class="btn ghost" id="c4">Flipped${t.heard?`, what ${esc(hearer)} heard`:""}</button></div>`}
         ${pts()?`<button class="link" id="flip">${ok?"That's wrong, mark it a miss":"Close enough? Count it"}</button>`:""}</div>
       <button class="btn" id="next">${last?"FINAL SCORES":"NEXT TURN"}</button>${!pts()?`<button class="link" id="end">End game</button>`:""}`,
       bind(){
+        if(t.classic){ $("c1").onclick=()=>play(t.orig); $("c2").onclick=()=>play(t.origRev); }
         $("c3").onclick=()=>play(t.copy); $("c4").onclick=()=>play(t.copyFlip);
         if(pts()) $("flip").onclick=()=>{ const before=S.teams[t.team].score; applyScore(-1); t.correct=!t.correct; applyScore(1); render(); countUp($("sc"+t.team),before,S.teams[t.team].score); if(t.correct){SFX.win();confetti();} else SFX.lose(); };
         else { $("gotIt").onclick=()=>{ t.correct=true; t.log.ok=true; SFX.win(); confetti(80); render(); }; $("missed").onclick=()=>{ t.correct=false; t.log.ok=false; SFX.lose(); render(); }; $("end").onclick=()=>{ teamStat(t); go("final","fanfare"); }; }
@@ -1283,13 +1357,22 @@ VIEWS.daily = function(){
         $("home").onclick=()=>go("title");
       } };
   }
-  const L=D.local, mine=L.mine;
-  return { cls:"center", html:`<span class="kicker">Daily BackSlang #${D.info.n} · ${esc(D.info.cat)}</span>
-    ${st.guesses.length?"":`<p class="howto">The clue sounds like today's word said in reverse. Guess it in ${max} tries. Each miss shows how close you were and gives you a hint.</p>`}
+  const L=D.local, mine=L.mine, cl=classicOn() && D.rev;
+  const top = cl ? `${st.guesses.length?"":`<p class="howto">Today's word, played backward. Guess it in ${max} tries. Each miss shows how close you were and gives you a hint.</p>`}
+    <div class="lrow"><button class="play sm" id="pl" aria-label="Play backward">${ICON.rew}</button><p class="dim">Listen as much as you want.</p></div>
+    ${speedSeg()}
+    <div class="row" style="gap:10px"><button class="btn ghost" id="rec">${activeRec?"■ Stop":"🎙 Say it back"}</button><button class="btn ghost" id="flip" ${mine?"":"disabled"}>🔄 Flip mine</button></div>
+    <p class="dim" style="margin:0">Stuck? Copy the backward sound, then flip your copy to hear the real word.</p>
+    <details class="xtra"><summary>Still stuck? See it spelled</summary>${clueHTML(D.info.clue)}</details>`
+    : `${st.guesses.length?"":`<p class="howto">The clue sounds like today's word said in reverse. Guess it in ${max} tries. Each miss shows how close you were and gives you a hint.</p>`}
+    ${classicOn()?`<p class="dim" style="margin:0">The backward audio didn't load, so here is the spelled clue.</p>`:""}
     ${clueHTML(D.info.clue,true)}
     <div class="row" style="gap:10px"><button class="btn ghost" id="rec">${activeRec?"■ Stop":"🎙 Read it out loud"}</button><button class="btn ghost" id="flip" ${mine?"":"disabled"}>🔄 Flip mine</button></div>
     <p class="dim" style="margin:0">Read the clue out loud smoothly, with no pauses, then flip your recording to hear the word.</p>
-    ${D.rev?`<details class="xtra"><summary>Still stuck? Hear it said backward</summary><div class="lrow"><button class="play sm" id="pl" aria-label="Play backward">${ICON.rew}</button>${speedSeg()}</div></details>`:""}
+    ${D.rev?`<details class="xtra"><summary>Still stuck? Hear it said backward</summary><div class="lrow"><button class="play sm" id="pl" aria-label="Play backward">${ICON.rew}</button>${speedSeg()}</div></details>`:""}`;
+  return { cls:"center", html:`<span class="kicker">Daily BackSlang #${D.info.n} · ${esc(D.info.cat)}</span>
+    ${hintSegHTML()}
+    ${top}
     ${rows}${legend}${hints}
     <input class="inp" id="dg" autocomplete="off" autocapitalize="off" placeholder="Your guess" value="${esc(D.draft)}">
     <button class="btn" id="go" ${D.busy?"disabled":""}>${D.busy?"CHECKING…":`GUESS · ${left} LEFT`}</button>
@@ -1297,7 +1380,7 @@ VIEWS.daily = function(){
     <button class="link" id="dGive" ${D.busy?"disabled":""}>${D.giveArmed?"Tap again to give up (counts as a loss)":"Give up and show the word"}</button>`,
     bind(){
       const p=$("pl"); if(p) p.onclick=()=>{ if(activeRec) return; D.listens++; buzz(15); p.classList.add("spin"); play(atSpeed("rev"),()=>p.classList.remove("spin")); };
-      bindSpeed();
+      bindSpeed(); bindHintSeg();
       const r=$("rec"); r.onclick=()=>recordInto("rec",r,buf=>{ L.mine=reverseBuf(buf); render(); });
       if(mine) $("flip").onclick=()=>{ if(activeRec) return; buzz(10); play(L.mine); };
       const g=$("dg"); g.oninput=()=>D.draft=g.value; g.onkeydown=e=>{ if(e.key==="Enter") $("go").click(); };
@@ -1313,6 +1396,9 @@ const SCACHE={};
 function atSpeed(which){ const base=which==="fwd"?D.fwd:D.rev; if(!base) return null; const k=which+D.speed+"|"+(D.info&&D.info.n);
   if(!SCACHE[k]) SCACHE[k]=stretchBuf(base,D.speed); return SCACHE[k]; }
 function speedSeg(){ return `<div class="seg speed" id="speed" role="radiogroup" aria-label="Playback speed">${SPEEDS.map(([v,l])=>`<button type="button" role="radio" aria-checked="${v===D.speed}" data-v="${v}">${l}</button>`).join("")}</div>`; }
+// Spelled / Classic switch on the Daily and Free play screens.
+const hintSegHTML = () => `<div class="seg speed" id="hintSeg" role="radiogroup" aria-label="Clue style">${HINTS.map(([v,l])=>`<button type="button" role="radio" aria-checked="${(classicOn()?"classic":"spelled")===v}" data-v="${v}">${l}</button>`).join("")}</div>`;
+function bindHintSeg(){ const el=$("hintSeg"); if(!el) return; el.querySelectorAll("button").forEach(b=>b.onclick=()=>{ if(activeRec) return; SFX.tap(); stopPlay(); CFG.hint=b.dataset.v; saveCfg(); render(); }); }
 function bindSpeed(){ const el=$("speed"); if(!el) return; el.querySelectorAll("button").forEach(b=>b.onclick=()=>{ SFX.tap(); D.speed=+b.dataset.v; try{ localStorage.setItem("bw-speed2",D.speed); }catch(e){} render(); const s=atSpeed("rev"); if(s) play(s); }); }
 
 // ---------- Free play: one player, endless words, AI voice ----------
@@ -1412,10 +1498,14 @@ VIEWS.solo = function(){
   const hints=soloHints().map(hintHTML).join("");
   const legend=fbKey(misses);
   return { cls:"center", key:"play|"+c.word, html:`<span class="kicker">Free play · ${esc(c.cat)}</span>
-    ${catSeg}${diffSeg}
-    ${clueHTML(c.clue,true)}
+    ${catSeg}${diffSeg}${hintSegHTML()}
+    ${classicOn()?`<div class="lrow">${c.rev?`<button class="play sm" id="pl" aria-label="Play backward">${ICON.rew}</button><p class="dim">A random word, played backward. Listen as much as you want.</p>`:`<div class="dots" style="color:var(--a)"><i></i><i></i><i></i></div><p class="dim">Loading the backward audio…</p>`}</div>
+    ${c.rev?speedSeg():""}
+    <div class="row" style="gap:10px"><button class="btn ghost" id="rec">${activeRec?"■ Stop":"🎙 Say it back"}</button><button class="btn ghost" id="flip" ${P.local.mine?"":"disabled"}>🔄 Flip mine</button></div>
+    <details class="xtra" ${P.xtra?"open":""}><summary>Still stuck? See it spelled</summary>${clueHTML(c.clue)}</details>`
+    :`${clueHTML(c.clue,true)}
     <div class="row" style="gap:10px"><button class="btn ghost" id="rec">${activeRec?"■ Stop":"🎙 Read it out loud"}</button><button class="btn ghost" id="flip" ${P.local.mine?"":"disabled"}>🔄 Flip mine</button></div>
-    <details class="xtra" ${P.xtra?"open":""}><summary>Still stuck? Hear it said backward</summary><div class="lrow">${c.rev?`<button class="play sm" id="pl" aria-label="Play backward">${ICON.rew}</button>${speedSeg()}`:`<div class="dots" style="color:var(--a)"><i></i><i></i><i></i></div>`}</div></details>
+    <details class="xtra" ${P.xtra?"open":""}><summary>Still stuck? Hear it said backward</summary><div class="lrow">${c.rev?`<button class="play sm" id="pl" aria-label="Play backward">${ICON.rew}</button>${speedSeg()}`:`<div class="dots" style="color:var(--a)"><i></i><i></i><i></i></div>`}</div></details>`}
     ${rows}${legend}${hints}
     <input class="inp" id="dg" autocomplete="off" autocapitalize="off" placeholder="Your guess" value="${esc(P.draft)}">
     <button class="btn" id="go">GUESS</button>
@@ -1423,6 +1513,7 @@ VIEWS.solo = function(){
     ${tally}`,
     bind(){
       const x=document.querySelector("details.xtra"); if(x) x.ontoggle=()=>{ P.xtra=x.open; };
+      bindHintSeg();
       const p=$("pl"); if(p) p.onclick=()=>{ if(activeRec) return; buzz(15); p.classList.add("spin"); play(soloSpeed(c.rev),()=>p.classList.remove("spin")); };
       if($("speed")) $("speed").querySelectorAll("button").forEach(b=>b.onclick=()=>{ SFX.tap(); D.speed=+b.dataset.v; try{ localStorage.setItem("bw-speed2",D.speed); }catch(e){} render(); play(soloSpeed(c.rev)); });
       $("scat").querySelectorAll("button").forEach(b=>b.onclick=()=>{ SFX.tap(); P.cat=b.dataset.v; try{ localStorage.setItem("bw-solo-cat",P.cat); }catch(e){}
@@ -1617,15 +1708,18 @@ async function upload(kind, blob){
   if(!r.ok) throw new Error("Upload failed ("+r.status+")");
 }
 // The guess timer starts as soon as the Guesser sees the clue.
+// In Classic it starts once the first listen ends.
+const oclassic = () => !!(O.st && O.st.settings && O.st.settings.hint==="classic");
 function startOnlineTimer(){
   const s=O.st, t=s&&s.turn, secs=s&&s.settings.timer, L=O.local;
+  if(oclassic() && !L.heardOnce) return;
   if(secs && t && t.guesserId===O.pid && s.phase==="guess" && !L.deadline)
     runTimer(L,secs,()=>S.screen==="online" && O.local===L && O.st && O.st.phase==="guess",()=>{
       if(opts()){ if(O.guessDraft.trim()) send({type:"guess",text:O.guessDraft}); else send({type:"giveup"}); } else send({type:"reveal"}); });
 }
 async function playGuesserClip(){
   try{ const c=await getClip("copy"); SFX.tap();
-    play(c.rev,()=>orender());
+    play(c.rev,()=>{ if(oclassic()){ O.local.heardOnce=true; startOnlineTimer(); } orender(); });
     const b=$("pl"); if(b){ b.classList.add("spin"); b.disabled=true; } }
   catch(e){ O.err="Couldn't load the clip. Check your connection."; orender(); }
 }
@@ -1722,11 +1816,12 @@ const ONLINE_VIEWS = {
         <span class="lbl">Who picks the word</span>${seg("source",[["opponent","Other team"],["random","Random"]],st.source)}
         <span class="lbl">Category</span>${seg("cat",cats.map(c=>[c,c]),st.category)}
         <span class="lbl">Difficulty</span>${seg("diff",DIFFS,okDiff(st.difficulty))}
+        <span class="lbl">Clue</span>${seg("hint",HINTS,st.hint==="classic"?"classic":"spelled")}<p class="dim small" style="margin:2px 0 0">${hintNote(st.hint==="classic")}</p>
         <span class="lbl">Guesser can replay the recording</span>${seg("gp",[[1,"1×"],[2,"2×"],[0,"∞"]],st.guesserPlays)}
         <span class="lbl">Guess timer</span>${seg("timer",[[0,"Off"],[30,"30 sec"],[60,"60 sec"]],st.timer||0)}
         ${st.mode==="points"?`<span class="lbl">Rounds</span>${seg("rounds",[[2,"2"],[4,"4"],[6,"6"],[8,"8"]],st.rounds)}`:""}</div>
         ${errHTML()}<button class="btn" id="start" ${ready?"":"disabled"}>${ready?"START GAME":"NEED 2 PER TEAM"}</button>`
-      :`<div class="card center"><p class="dim">${esc(oname(s.hostId))} is setting up: ${st.mode==="points"?"Points":"Casual"} · ${esc(st.category)} · ${esc(DIFFS.find(([v])=>v===okDiff(st.difficulty))[1])} · ${st.source==="opponent"?"other team picks":"random words"}${st.timer?` · ${st.timer} sec timer`:""}</p></div>${waitCard("Waiting for the host","")}`}`,
+      :`<div class="card center"><p class="dim">${esc(oname(s.hostId))} is setting up: ${st.mode==="points"?"Points":"Casual"} · ${esc(st.category)} · ${esc(DIFFS.find(([v])=>v===okDiff(st.difficulty))[1])} · ${st.source==="opponent"?"other team picks":"random words"} · ${st.hint==="classic"?"Classic audio clue":"spelled clue"}${st.timer?` · ${st.timer} sec timer`:""}</p></div>${waitCard("Waiting for the host","")}`}`,
       bind(){
         document.querySelectorAll("[data-team]").forEach(b=>b.onclick=()=>{ SFX.tap(); send({type:"team",team:+b.dataset.team}); });
         $("qrBtn").onclick=()=>{ SFX.tap(); O.showQR=!O.showQR; if(O.showQR) loadQR().then(()=>orender()); orender(); };
@@ -1739,7 +1834,7 @@ const ONLINE_VIEWS = {
         if(host){
           const set=x=>send({type:"settings",settings:Object.assign({},st,x)});
           const segb=(id,fn)=>$(id)&&$(id).querySelectorAll("button").forEach(b=>b.onclick=()=>{ SFX.tap(); fn(b.dataset.v); });
-          segb("mode",v=>set({mode:v})); segb("source",v=>set({source:v})); segb("cat",v=>set({category:v})); segb("diff",v=>set({difficulty:v})); segb("gp",v=>set({guesserPlays:+v})); segb("rounds",v=>set({rounds:+v})); segb("timer",v=>set({timer:+v}));
+          segb("mode",v=>set({mode:v})); segb("source",v=>set({source:v})); segb("cat",v=>set({category:v})); segb("diff",v=>set({difficulty:v})); segb("hint",v=>set({hint:v})); segb("gp",v=>set({guesserPlays:+v})); segb("rounds",v=>set({rounds:+v})); segb("timer",v=>set({timer:+v}));
           $("start").onclick=()=>{ ac(); SFX.go(); keepAwake(true); send({type:"start"}); };
         }
       } };
@@ -1772,6 +1867,7 @@ const ONLINE_VIEWS = {
   },
   speak(){
     const s=O.st, t=s.turn;
+    if(oclassic()) return ONLINE_VIEWS.speakC();
     if(t.speakerId!==O.pid){
       const sub = t.word ? `The word: <b>${esc(t.word)}</b>` : `${esc(oname(t.guesserId))}, get ready to guess.`;
       const what = !t.clips.copy ? "is reading the clue" : "is about to send it";
@@ -1797,12 +1893,67 @@ const ONLINE_VIEWS = {
         if(done) $("send").onclick=()=>{ SFX.go(); send({type:"send"}); };
       } };
   },
+  // Classic: say the word, hear it backward, record the backward copy, send.
+  speakC(){
+    const s=O.st, t=s.turn;
+    if(t.speakerId!==O.pid){
+      const sub = t.word ? `The word: <b>${esc(t.word)}</b>` : `${esc(oname(t.guesserId))}, get ready to guess.`;
+      const what = !t.clips.orig ? "is saying the word" : !t.clips.copy ? "is saying it backward" : "is about to send it";
+      return { cls:"center", html: waitCard(`${esc(oname(t.speakerId))} ${what}`, sub, t.speakerId) };
+    }
+    S.turn = O.local;
+    const L=O.local;
+    if(!t.clips.orig) return { cls:"center", html:`<span class="kicker">You're the Speaker · say it normally</span>
+      <div class="word">${esc(t.word)}</div>
+      ${opts()?`<div class="sylls">${"<i></i>".repeat(t.level)}</div>`:`<span class="chip">${esc(t.cat)}</span>`}
+      ${t.drawn?`<button class="btn ghost" id="shuffle" style="width:auto;padding:10px 18px">🔀 Shuffle</button>`:""}
+      ${micHTML(L.uploading?"Sending…":"Tap to record",false)}${errHTML()}`,
+      bind(){
+        if(t.drawn) $("shuffle").onclick=()=>{ SFX.whoosh(); buzz(15); send({type:"shuffle"}); };
+        const m=$("mic"); m.onclick=()=>recordInto("orig",m,async(buf,blob)=>{ L.origRev=reverseBuf(buf); L.uploading=true; orender();
+          try{ await upload("orig",blob); O.err=""; SFX.rewind(); }catch(e){ O.err=e.message; } L.uploading=false; orender(); });
+      } };
+    if(!L.origRev){ getClip("orig").then(c=>{ L.origRev=c.rev; orender(); }).catch(()=>{}); return { cls:"center", html: waitCard("Loading your clip…","") }; }
+    const done=t.clips.copy;
+    return { cls:"center", html:`<span class="kicker">You're the Speaker · now say it BACKWARD</span>
+      <div class="word sm">${esc(t.word)}</div>
+      <div class="lrow"><button class="play sm ${playing&&playing.buffer===L.origRev?"spin":""}" id="pl" aria-label="Play backward">${ICON.rew}</button><p class="dim">Tap to hear it backward. Listen as many times as you want.</p></div>
+      ${micHTML(L.uploading?"Sending…":done?"Recorded! Tap to redo":"Tap to record your backward version",done)}
+      ${done&&L.copy?`<button class="btn ghost" id="mine">▶ Hear my take</button>`:""}
+      ${done?`<button class="btn team" id="send">SEND TO ${esc(oname(t.guesserId).toUpperCase())}</button>`:""}
+      <button class="link" id="redo">Redo the normal recording</button>${errHTML()}`,
+      bind(){
+        const p=$("pl"); p.onclick=()=>{ if(activeRec) return; buzz(15); p.classList.add("spin"); play(L.origRev,()=>{ const q=$("pl"); if(q) q.classList.remove("spin"); }); };
+        if(!L.autoRev && !done){ L.autoRev=true; setTimeout(()=>{ const q=$("pl"); if(S.screen==="online" && O.local===L && q && !activeRec && !playing) q.click(); },650); }
+        const m=$("mic"); m.onclick=()=>{ if(done && !activeRec) m.classList.remove("done");
+          recordInto("copy",m,async(buf,blob)=>{ L.uploading=true; orender(); try{ await upload("copy",blob); O.err=""; }catch(e){ O.err=e.message; } L.uploading=false; orender(); }); };
+        if(done && L.copy) $("mine").onclick=()=>{ if(activeRec) return; buzz(10); play(L.copy); };
+        if(done) $("send").onclick=()=>{ SFX.go(); send({type:"send"}); };
+        $("redo").onclick=()=>{ L.origRev=null; L.copy=null; L.autoRev=false; send({type:"redoOrig"}); };
+      } };
+  },
   guess(){
     const s=O.st, t=s.turn, lim=s.settings.guesserPlays, left=t.gPlays;
     if(t.guesserId!==O.pid){
       const sub = t.word ? `The word: <b>${esc(t.word)}</b>${t.guess?"":""}` : "Can you figure it out before they do?";
       return { cls:"center", html: waitCard(`${esc(oname(t.guesserId))} is guessing`, sub, t.guesserId) };
     }
+    if(oclassic()) return { cls:"center", html:`<span class="kicker">You're the Guesser · ${esc(t.cat)}${opts()?` · ${t.level} syllables`:""}</span><h2 class="big-t">What did ${esc(oname(t.speakerId))} say?</h2>
+      <button class="play ${playing?"spin":""}" id="pl" ${(!lim||left)&&!playing?"":"disabled"} aria-label="Play clip">${ICON.play}</button>
+      ${lim?`<div class="pips">${Array.from({length:lim},(_,i)=>`<i class="${i<lim-left?"used":""}"></i>`).join("")}</div><p class="dim">${left} listen${left===1?"":"s"} left</p>`:`<p class="dim">Listen as much as you want</p>`}
+      ${s.settings.timer?timerHTML(O.local.deadline,s.settings.timer):""}
+      ${opts()?`<input class="inp" id="guess" autocomplete="off" autocapitalize="off" placeholder="Your guess" value="${esc(O.guessDraft)}" ${t.heard?"":"disabled"}>
+        <button class="btn team" id="submit" ${t.heard?"":"disabled"}>FINAL ANSWER</button><button class="link" id="giveup" ${t.heard?"":"hidden"}>Give up</button>`
+      :`<button class="btn team" id="reveal" ${t.heard?"":"disabled"}>REVEAL IT</button>`}${errHTML()}`,
+      bind(){
+        startOnlineTimer();
+        $("pl").onclick=()=>{ ac(); if(playing || (lim && left<=0)) return; O.selfPlay=Date.now(); send({type:"listen"}); playGuesserClip(); };
+        if(opts()){
+          const g=$("guess"); g.oninput=()=>O.guessDraft=g.value; g.onkeydown=e=>{ if(e.key==="Enter") $("submit").click(); };
+          $("submit").onclick=()=>{ if(!O.guessDraft.trim()){ g.focus(); return; } SFX.drum(); send({type:"guess",text:O.guessDraft}); };
+          $("giveup").onclick=()=>send({type:"giveup"});
+        } else $("reveal").onclick=()=>send({type:"reveal"});
+      } };
     return { cls:"center", html:`<span class="kicker">You're the Guesser · ${esc(t.cat)}${opts()?` · ${t.level} syllables`:""}</span><h2 class="big-t">What's the word?</h2>
       ${clueHTML(t.clue,true)}
       <p class="dim" style="margin:0">Sound it out and flip it in your head. Stuck? Hear ${esc(oname(t.speakerId))} read it, flipped.</p>
@@ -1827,16 +1978,20 @@ const ONLINE_VIEWS = {
     const s=O.st, t=s.turn, pts_=opts(), ok=t.correct, d=t.delta, last=pts_ && s.round>s.settings.rounds;
     return { cls:"center"+(pts_&&!ok?" shake":""), html:`
       ${pts_?`<div class="stamp ${ok?"good":"bad"}">${ok?"NAILED IT":t.guess?"NOPE":"GAVE UP"}</div>`:""}
-      <div class="word">${esc(t.word)}</div>${clueHTML(t.clue)}
+      <div class="word">${esc(t.word)}</div>${oclassic()?"":clueHTML(t.clue)}
       ${pts_&&t.guess?`<p class="dim">${esc(oname(t.guesserId))} guessed “${esc(t.guess)}”</p>`:""}
       ${pts_?`<div class="delta ${ok?"good":"bad"}">${d>0?"+":"−"}${Math.abs(d)} <span style="font-size:1.1rem">${esc(s.teamNames[t.team])}</span></div>`
         :`<div class="row" style="width:100%"><button class="btn ghost" id="gotIt">${t.correct===true?"✅ ":""}Got it</button><button class="btn ghost" id="missed">${t.correct===false?"❌ ":""}Missed</button></div>`}
-      <div class="card" style="width:100%;box-sizing:border-box"><span class="lbl">Hear the recording</span><div class="chain">
-        <button class="btn ghost" id="c3">${esc(oname(t.speakerId))} reading the clue</button><button class="btn ghost" id="c4">Flipped</button></div>
+      <div class="card" style="width:100%;box-sizing:border-box">${oclassic()?`<span class="lbl">Hear the whole chain</span><div class="chain">
+        <button class="btn ghost" id="c1">1 · Original</button><button class="btn ghost" id="c2">2 · Backward</button>
+        <button class="btn ghost" id="c3">3 · Backward copy</button><button class="btn ghost" id="c4">4 · What ${esc(oname(t.guesserId))} heard</button></div>`
+        :`<span class="lbl">Hear the recording</span><div class="chain">
+        <button class="btn ghost" id="c3">${esc(oname(t.speakerId))} reading the clue</button><button class="btn ghost" id="c4">Flipped</button></div>`}
         ${pts_?`<button class="link" id="flip">${ok?"That's wrong, mark it a miss":"Close enough? Count it"}</button>`:""}</div>
       <button class="btn" id="next">${last?"FINAL SCORES":"NEXT TURN"}</button>${!pts_?`<button class="link" id="end">End game</button>`:""}`,
       bind(){
         const pc=(k,rev)=>async()=>{ try{ const c=await getClip(k); play(rev?c.rev:c.buf); }catch(e){ O.err="Couldn't load that clip."; orender(); } };
+        if($("c1")){ $("c1").onclick=pc("orig",false); $("c2").onclick=pc("orig",true); }
         $("c3").onclick=pc("copy",false); $("c4").onclick=pc("copy",true);
         if(pts_) $("flip").onclick=()=>send({type:"mark",correct:!ok});
         else { $("gotIt").onclick=()=>{ SFX.win(); confetti(80); send({type:"mark",correct:true}); }; $("missed").onclick=()=>{ SFX.lose(); send({type:"mark",correct:false}); }; $("end").onclick=()=>send({type:"end"}); }
